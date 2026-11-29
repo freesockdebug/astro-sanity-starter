@@ -817,10 +817,14 @@ test('Compiled DB WAF runtime enforces ReDoS protection, composite ALL/ANY rules
   EdgeWafService.clearAllStrikes();
   const now = 1_700_000_000_000;
 
-  // ReDoS checks
+  // ReDoS checks & raised 1024-char regex limit
   assert.equal(validateRegexSafety('(a+)+').valid, false);
   assert.equal(validateRegexSafety('([a-z]+)*').valid, false);
-  assert.equal(validateRegexSafety('a'.repeat(300)).valid, false);
+  const longValidRegex = `^/(?:${Array.from({ length: 40 }, (_, i) => `probe_${i}`).join('|')})$`;
+  assert.ok(longValidRegex.length > 256 && longValidRegex.length <= 1024);
+  assert.equal(validateRegexSafety(longValidRegex).valid, true);
+  assert.ok(compileSafeRegex(longValidRegex) instanceof RegExp);
+  assert.equal(validateRegexSafety('a'.repeat(1025)).valid, false);
   assert.equal(compileSafeRegex('(a+)+'), null);
   assert.ok(compileSafeRegex('^/products/custom-[0-9]+$') instanceof RegExp);
 

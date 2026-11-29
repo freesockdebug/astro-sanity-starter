@@ -13,6 +13,7 @@ import {
   normalizeWafRuleConfig,
   parseCustomKeywords,
   parseLegacyIpListToAcl,
+  MAX_WAF_REGEX_LEN,
   validateRegexSafety,
   type CompiledWafRuntime,
   type WafDbIpAcl,
@@ -262,7 +263,7 @@ function validateConditionsList(conditions: WafRuleCondition[]): { valid: boolea
       return { valid: false, error: 'Each condition must specify field and op.' };
     }
     if (cond.op === 'regex') {
-      const res = validateRegexSafety(cond.value || '', 256);
+      const res = validateRegexSafety(cond.value || '', MAX_WAF_REGEX_LEN);
       if (!res.valid) {
         return { valid: false, error: res.error || 'Unsafe regex pattern.' };
       }

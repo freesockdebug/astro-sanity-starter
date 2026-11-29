@@ -1157,7 +1157,7 @@ const initialPayload = JSON.stringify({
         let headerName = (field === 'header' || field === 'header_contains')
           ? (builderHeaderInput?.value || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '')
           : '';
-        let value = builderValueInput.value.trim().slice(0, 256);
+        let value = builderValueInput.value.trim().slice(0, 1024);
 
         if ((field === 'header' || field === 'header_contains') && !headerName && value.includes(':')) {
           const idx = value.indexOf(':');

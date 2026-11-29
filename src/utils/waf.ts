@@ -882,7 +882,9 @@ const REDOS_NESTED_QUANTIFIER = /\((?:[^()\\]|\\.)*[+*](?:[^()\\]|\\.)*\)[+*{]|(
 /**
  * Validates regex length and prevents nested-quantifier ReDoS patterns before storing or compiling.
  */
-export function validateRegexSafety(pattern: string, maxLen = 256): { valid: boolean; error?: string } {
+export const MAX_WAF_REGEX_LEN = 1024;
+
+export function validateRegexSafety(pattern: string, maxLen = MAX_WAF_REGEX_LEN): { valid: boolean; error?: string } {
   if (typeof pattern !== 'string' || !pattern.trim()) {
     return { valid: false, error: 'Regex pattern cannot be empty.' };
   }
@@ -900,7 +902,7 @@ export function validateRegexSafety(pattern: string, maxLen = 256): { valid: boo
   }
 }
 
-export function compileSafeRegex(pattern: string, maxLen = 512): RegExp | null {
+export function compileSafeRegex(pattern: string, maxLen = MAX_WAF_REGEX_LEN): RegExp | null {
   const check = validateRegexSafety(pattern, maxLen);
   if (!check.valid) return null;
   try {
@@ -1282,7 +1284,7 @@ function compileConditionsList(rawJson: string): CompiledCondition[] {
     .filter((c) => c && typeof c.field === 'string' && typeof c.op === 'string')
     .map((c) => {
       const value = typeof c.value === 'string' ? c.value : String(c.value ?? '');
-      const compiledRegex = c.op === 'regex' ? compileSafeRegex(value, 512) : null;
+      const compiledRegex = c.op === 'regex' ? compileSafeRegex(value, MAX_WAF_REGEX_LEN) : null;
       const listValues = c.op === 'in_list'
         ? value.split(/[\r\n,]+/).map((s) => s.trim().toLowerCase()).filter(Boolean)
         : [];
