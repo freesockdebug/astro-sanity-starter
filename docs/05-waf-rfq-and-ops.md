@@ -18,7 +18,8 @@
 
 ### 2.1 L1 预编译规则树 (`CompiledWafRuntime`)
 当 `wafRuntimeCache` 加载 `waf_rules` 与 `waf_ip_acl` 进入 L1 内存时，立即执行一次性预编译：
-1. **ReDoS 安全正则防线 (`validateRegexSafety`)**：
+1. **ReDoS 安全正则防线 (`validateRegexSafety` & `MAX_WAF_REGEX_LEN`)**：
+   - 统一导出 `MAX_WAF_REGEX_LEN = 1024`（`src/utils/waf.ts`、`src/db/waf.repo.ts` 与 `src/pages/admin/waf.astro` 三端对齐），允许较长组合探测规则同时限制长度上限。
    - 自动检测并拒绝包含嵌套量词（如 `(a+)+`）或超长表达式的危险正则，不安全正则自动降级为安全的子串字面量匹配，彻底杜绝正则表达式回溯卡死 Worker V8 线程。
 2. **IPv4 / IPv6 高速二进制 CIDR 匹配**：
    - IPv4 规则预编译为 32 位无符号整型 (`ipInt` + `maskInt`)，单次匹配仅需 1 次位与运算 (`(clientInt & maskInt) === netInt`)。
@@ -33,6 +34,13 @@
 - **OWASP 注入拦截、Bot UA 轮换识别与自动封禁**：
   - 支持双层 URL 解码 (`decodeURIComponent`) 防绕过，扫描 Path、Query 与高危请求头中的 SQLi / XSS / Path Traversal 载荷。
   - 同一 IP 累计违规达到 `auto_ban_threshold`（默认 3 次 Strike）或高频轮换伪造 Bot UA / 持续触发 429 洪泛时，自动写入 24 小时临时黑名单 (`expires_at`)。
+- **线上自定义 `403` 防护规则分组备忘（2026-11-29 上线、2026-12-07 扩充，存放在生产 D1/KV）**：
+  - 隐藏目录与凭据探测（dotfile / `.aws` / `.svn` / `.claude` / `.kube` 等，含 `%2f.` 编码）；
+  - `cr_sensitive_ext_probes`（敏感后缀，含 `map|rdb|backup|old|rar|plist` 等 SourceMap 与备份后缀）；
+  - `cr_cloud_build_configs`（云密钥 JSON 与构建/工程配置文件，如 `vercel.json`、`wrangler.json`、`Dockerfile`、`sftp-config.json`、`firebaseServiceAccountKey.json` 等）；
+  - `cr_debug_ops_probes`（框架/AI 调试与管理路径，如 `/livewire/update`、`/_profiler`、`/debug/vars`、`/mcp`、`/kubeconfig`、`/metrics` 等）；
+  - `cr_wp_query_probes`（WordPress / PHP Query 参数扫描：`?author=`、`?rest_route=`、`wpmudev-hub=`、`query_type_color=`、`wp2s_*=`）；
+  - `cr_get_form_ssrf_probes`（优先级 `56`：拦截 `GET` 垃圾表单注入及 `169.254.169.254` SSRF 探测）与 `cr_fake_auth_probes`（优先级 `57`：拦截不存在的 `/register`、`/auth/login`、`/password/reset` 等探测）。
 
 ### 2.3 防刷屏日志内存折叠与 Advisory Lock 去重 (`src/db/logs.repo.ts`)
 - **第一层（L1 内存去重）**：同一已被封禁 IP 在冷却窗口内的重复请求在 Isolate 内存中直接抑制重复落库；影子模式 (`log_only`) 同样具备内存防抖。
@@ -75,7 +83,7 @@
   - **严禁**在模块顶层全局作用域调用 `crypto.randomUUID()`、`Date.now()` 或发起 `fetch()`（Cloudflare Workers 部署启动阶段会直接抛出 `Disallowed operation called within global scope`）。如 `getIsolateId()` 必须在请求处理函数内部惰性初始化。
 - **双环境 KV 与运行时机制**：
   - **`npm run dev` (Astro + Wrangler Platform Proxy)**：自动连接本地 `.wrangler/state/v3/kv` 中的 Miniflare SQLite 持久化模拟存储，支持跨热重载保留本地 KV 数据。
-  - **`npm test` (Node.js 原生测试运行器 + `tsx`)**：通过 `tsconfig.json` 路径映射加载 `src/shims/cloudflare-workers.ts`，在内存中提供零外部依赖的 `CACHE_KV` (`MemoryKVNamespace`) 与 `waitUntil` 模拟，涵盖 **46 项核心架构与安全回归单测**（`test/waf.test.ts`, `test/security.test.ts`, `test/adminWorkbench.test.ts`, `test/cms-i18n-seo.test.ts`）。
+  - **`npm test` (Node.js 原生测试运行器 + `tsx`)**：通过 `tsconfig.json` 路径映射加载 `src/shims/cloudflare-workers.ts`，在内存中提供零外部依赖的 `CACHE_KV` (`MemoryKVNamespace`) 与 `waitUntil` 模拟，涵盖 **49 项核心架构与安全回归单测**（`test/waf.test.ts`, `test/security.test.ts`, `test/adminWorkbench.test.ts`, `test/cms-i18n-seo.test.ts`）。
 - **代码提交前必跑门禁**：
   ```bash
   npm run check:cf && npm test
@@ -90,6 +98,10 @@
 | **日志表出现 `127.0.0.1` 或 `2a06:98c0:3600::103` 访问 `/`、`/products`？** | 看日志 `UA: Cloudflare-Edge-Warmup/1.0` | 后台执行缓存清理、保存配置或 CMS 同步后，`prewarmEdgeRoutes()` 在后台发起的 Worker 自预热请求，用于提前把最新 HTML 填满 L0 缓存，属正常机制。 |
 | **商品卡片图片只显示浅灰底色骨架，不加载图片？** | 检查 `<img>` 是否使用 `data-src` 且同步脚本是否误判 `img.complete` | 无 `src` 属性的 `<img data-src="...">` 在浏览器中 `img.complete` 恒为 `true`（`naturalWidth === 0`）。同步检查脚本必须判断 `img.complete && img.naturalWidth > 0 && !img.dataset.src`。 |
 | **管理后台切换左侧菜单后，页面内按钮点击无反应？** | 检查页面 `<script>` 事件绑定方式 | 后台使用 `appShellRouter.ts` 进行 PJAX 局部替换（不重新触发 `DOMContentLoaded`）。页面脚本必须监听 `document.addEventListener('shell:page-load', init)` 或使用 `document` 事件委托。 |
+
+### 4.3 长期代码重构备忘（源自 2026-11-13 代码评审）
+- 2026-11-13 审计与评审中的 P0/P1 缺陷（`settings.astro` 改 `<script>` 接入 `shell:page-load`、`logs.astro` 清理 `autoPollTimer`、`settings.ts` 接入 `sanitizeAdminSettings` 密钥掩码、以及 `adminDtos.ts` 共享类型）均已落地修复。
+- 后续如做渐进式工程治理，仅余三项低优先级优化待推进：将管理端超大单文件（`orders.astro`、`pages.astro`、`products.astro`、`logs.astro`、`users.astro`）中的内联 `<script>` 拆分为 `src/scripts/admin/*.ts`、继续收敛剩余页面中的 `any` 类型、以及为尚未接入 `pageAbort` 的后台页统一 `AbortController` 生命周期。
 
 
 ---

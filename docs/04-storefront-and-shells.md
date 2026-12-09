@@ -33,6 +33,7 @@
 - 顶部导航栏 `header.apple-nav` (`view-transition-name: site-header`) 与面包屑 `nav.breadcrumbs-bar` (`view-transition-name: site-breadcrumbs`) 拥有独立合成层：
   - 强制声明 `::view-transition-group(site-header)` / `::view-transition-old` / `::view-transition-new` 的 `z-index: 100; animation: none; mix-blend-mode: normal`。
   - 跨商品详情页切换时，顶部导航栏与面包屑如原生桌面应用般固定不动，无任何交叉淡入淡出残影。
+  - 快速连续切页导致浏览器主动取消前一次过渡时，`Layout.astro` 与 `appShellRouter.ts` 会静默吞掉良性的 `ViewTransition` `AbortError` 拒绝，避免产生无意义的前端未捕获异常上报。
 
 ### 2.3 动态底部几何基准线 (`--apple-dock-bottom`) 与流体右侧避让 (`src/utils/device.ts`)
 - **统一底部数学基准线**：

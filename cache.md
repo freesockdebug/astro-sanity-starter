@@ -118,8 +118,8 @@ flowchart TD
 | `waf_runtime` | `waf`, `settings` | Singleton | `Infinity` | `waf:compiled_ruleset:v1` | `__waf` (`waf`) | DB `waf_rules` + `waf_ip_acl` | **L1 预编译**：安全 RegExp、IPv4/IPv6 CIDR 位掩码、`listWafRules`/`listWafIpAcl` 直接复用 |
 | `cms:siteConfig` | `config` | Singleton | `Infinity` | `cms:siteConfig` | `config` | Sanity `siteConfig` | 绑定 `profiler.requestMemo`，单请求内页面与 `Layout.astro` 共享同一引用 |
 | `cms:rfqSettings` | `config` | Singleton | `Infinity` | `cms:rfqSettings` | `config` | Sanity `rfqSettings` | 绑定 `profiler.requestMemo`，询盘配置与快捷按钮开关 |
-| `cms:products:all` | `products` | Singleton | `Infinity` | `cms:products:all` | `products` | Sanity 商品列表 (轻量投影) | 裁剪大图库（体积降 80%）；`onUpdate` 自动在内存派生 `prod:slugs` 并预热单品缓存 |
-| `prod:slugs` | `products` | Singleton | `Infinity` | **无 (由 `cms:products:all` 内存派生)** | `products` | 内存派生 / Sanity 兜底 | **L1 预编译为 `Set<string>`**，消除了冗余的 `cms:product_slugs:v1` KV 键 |
+| `cms:products:all` | `products` | Singleton | `Infinity` | `cms:products:all:v2` | `products` | Sanity 商品列表 (轻量投影) | 裁剪大图库（体积降 80%）；`onUpdate` 自动在内存派生 `prod:slugs`（含 slug/SKU/ASIN）并自愈旧预热标识 |
+| `prod:slugs` | `products` | Singleton | `Infinity` | **无 (由 `cms:products:all:v2` 内存派生)** | `products` | 内存派生 / Sanity 兜底 | **L1 预编译为 `Set<string>`**，消除了冗余的 `cms:product_slugs:v1` KV 键 |
 | `page:slugs` | `pages` | Singleton | `Infinity` | `cms:page_slugs:v1` | `pages` | Sanity 页面 slug 数组 | **L1 预编译为 `Set<string>`**，作为动态页面 `page:doc` 的前置守卫 |
 | `cms:categories:all` | `products` | Singleton | `Infinity` | `cms:categories:all` | `products` | Sanity 商品分类列表 | 分类聚合与商品计数统计 |
 | `cms:catalogSettings` | `products` | Singleton | `Infinity` | `cms:catalogSettings` | `products` | Sanity 目录页配置 | 商品目录页头部与筛选配置 |

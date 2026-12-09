@@ -24,12 +24,12 @@
 
 ### 2.2 最小字段投影与精细化影响面分析 (`src/utils/cmsSync.ts`)
 - **卡片投影契约 (`PRODUCT_CARD_FIELDS` in `src/data/products.ts`)**：
-  - 仅投影 `_id, title, shortTitle, "slug": slug.current, sku, "category": category->slug.current, tagline, moq, leadTime, "mainImage": mainImage.asset->url, colors, pricingTiers, "specifications": specifications[0..1]`。
-  - `prod:slugs` (`Set<string>`) 直接由 `cms:products:all` 的 `onUpdate` 钩子在内存中零成本派生，无需独立 KV 键。
+  - 仅投影 `_id, title, shortTitle, "slug": slug.current, sku, amazonAsin, amazonRating, currency, "category": category->slug.current, tagline, moq, leadTime, "mainImage": mainImage.asset->url, colors, pricingTiers, "specifications": specifications[0..1]`。
+  - 缓存键已升级为 `cms:products:all:v2`；`prod:slugs` (`Set<string>`) 直接由 `cms:products:all:v2` 的 `onUpdate` 钩子通过 `extractProductIdentifiers` 在内存中零成本派生（包含 `slug`、`sku`、`amazonAsin` 全量标识），无需独立 KV 键。
 - **写入前递归清洗 (`sanitizeSanityDocument`)**：
   - 自建后台提交保存前，自动递归剥离预览辅助字段与非法空引用，保护 Sanity 文档结构纯净。
 - **字段级最小影响面刷新 (`hasProductCardFieldsChanged`)**：
-  - 修改单个商品时，对比修改前后的卡片摘要字段：若仅修改了详情页长文或附图 (`gallery`)，**仅刷新该单品 KV (`cms:product:<slug>`) 与详情页 HTML**，不触发全量商品列表 (`cms:products:all`) 或相邻商品页的缓存重建。
+  - 修改单个商品时，对比修改前后的卡片摘要字段：若仅修改了详情页长文或附图 (`gallery`)，**仅刷新该单品 KV (`cms:product:<slug>`) 与详情页 HTML**，不触发全量商品列表 (`cms:products:all:v2`) 或相邻商品页的缓存重建。
 
 ### 2.3 全栈强联动修改清单 (Checklist for Schema Changes)
 每当新增或修改任何 CMS 字段 / Section 积木时，必须同步检查并更新以下 5 处：
@@ -38,6 +38,15 @@
 3. **GROQ 投影与归一化**：`src/data/blocks.ts` (`SECTIONS` 投影 + `normalizeSections` 多语言与图片 URL 归一化) 或 `src/data/products.ts` / `src/data/siteConfig.ts`。
 4. **自建后台可视化编辑器 Schema**：`src/utils/adminPageSchemas.ts`（确保 `/admin/pages`、`/admin/products`、`/admin/cms-config` 表单同步支持该字段读写）。
 5. **前台 Astro 组件**：`src/components/*.astro`。
+
+### 2.4 商品规范路径、Amazon 评分卡片与尺码变体胶囊 (`src/data/products.ts`)
+- **Amazon 评分与不可变 SKU**：
+  - 前台商品卡片优先展示 `amazonRating`（取代早期卡片上的静态 MOQ 文案）；`sku` 在商品创建后锁定为不可更改的唯一编码，供其他单据与路由引用。
+- **规范 URL 与顶层 301 重定向 (`getProductCanonicalKey` & `findProductByIdentifier`)**：
+  - 商品详情页规范路径段优先级为 `amazonAsin` -> `sku` -> `slug`（即 `/products/{ASIN|SKU}`）。
+  - 顶层多语言路由（`/products/[slug].astro` 与 `/[lang]/products/[slug].astro`）通过 `findProductByIdentifier` 同时兼容 ASIN、SKU 与历史 slug 访问；若请求标识不是规范键，直接执行 `301` 跳转至该商品自身的规范 URL（严禁错误跳回商品目录页 `/products`）。
+- **尺码变体胶囊 (`resolveVariantDisplayMode` & `formatSizeVariantLabel`)**：
+  - 详情页变体支持按色卡 (`color`) 或尺码胶囊 (`size`) 渲染，并由 `formatSizeVariantLabel()` 自动剥离冗余的 `"Size "` 前缀（例如 `Size 1-2T` 显示为 `1-2T`）。
 
 ---
 
