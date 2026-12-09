@@ -2,7 +2,7 @@
 // Unit tests for adminWorkbench pure utilities using Node 22 native test runner
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { escapeHtml, exportToCsv, readJsonStore, renderTierBadgeHtml, renderOrderStatusBadge, formatAdminTime, hydrateAdminTimes } from '../src/utils/adminWorkbench.js';
+import { escapeHtml, exportToCsv, readJsonStore, renderTierBadgeHtml, renderOrderStatusBadge, formatAdminTime, hydrateAdminTimes, createPaginationController } from '../src/utils/adminWorkbench.js';
 import { getTrackingUrl } from '../src/utils/shipping.js';
 import { parsePaginationParams, toIsoUtcString, formatUtcFallback } from '../src/utils/format.js';
 import { getTierConfig, DICT_COLOR_TO_TIER_STYLE } from '../src/utils/tier.js';
@@ -413,5 +413,58 @@ test('useIntersectionShimmer restores pending data-src images even if apple-img-
 
     if (prevElement === undefined) delete (globalThis as any).Element;
     else (globalThis as any).Element = prevElement;
+  }
+});
+
+test('createPaginationController triggers onPageChange once per click and detaches on AbortSignal', () => {
+  const prevDoc = (globalThis as any).document;
+  class FakeEl extends EventTarget {
+    disabled = false;
+    innerHTML = '';
+    textContent = '';
+    classList = {
+      remove: () => {},
+      toggle: () => {},
+    };
+  }
+
+  const els: Record<string, FakeEl> = {
+    'pg-box': new FakeEl(),
+    'pg-summary': new FakeEl(),
+    'pg-prev': new FakeEl(),
+    'pg-next': new FakeEl(),
+    'pg-cur': new FakeEl(),
+  };
+
+  (globalThis as any).document = {
+    getElementById: (id: string) => els[id] ?? null,
+  };
+
+  try {
+    const ac = new AbortController();
+    const pages: number[] = [];
+    const ctrl = createPaginationController({
+      containerId: 'pg-box',
+      summaryId: 'pg-summary',
+      prevId: 'pg-prev',
+      nextId: 'pg-next',
+      currentId: 'pg-cur',
+      signal: ac.signal,
+      onPageChange: (p) => pages.push(p),
+    });
+
+    ctrl.render(10, 12, 600, 50);
+    els['pg-next'].dispatchEvent(new Event('click'));
+    assert.deepEqual(pages, [11]);
+
+    els['pg-prev'].dispatchEvent(new Event('click'));
+    assert.deepEqual(pages, [11, 10]);
+
+    ac.abort();
+    els['pg-next'].dispatchEvent(new Event('click'));
+    assert.deepEqual(pages, [11, 10]);
+  } finally {
+    if (prevDoc === undefined) delete (globalThis as any).document;
+    else (globalThis as any).document = prevDoc;
   }
 });

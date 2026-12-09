@@ -85,6 +85,7 @@ export interface PaginationConfig {
   nextId: string;
   currentId: string;
   itemLabel?: string;
+  signal?: AbortSignal;
   onPageChange: (newPage: number) => void;
 }
 
@@ -112,14 +113,14 @@ export function createPaginationController(cfg: PaginationConfig): PaginationCon
       currentPage--;
       cfg.onPageChange(currentPage);
     }
-  });
+  }, cfg.signal ? { signal: cfg.signal } : undefined);
 
   nextBtn?.addEventListener('click', () => {
     if (currentPage < currentTotalPages) {
       currentPage++;
       cfg.onPageChange(currentPage);
     }
-  });
+  }, cfg.signal ? { signal: cfg.signal } : undefined);
 
   return {
     getCurrentPage: () => currentPage,

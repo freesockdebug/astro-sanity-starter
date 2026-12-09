@@ -304,7 +304,6 @@ const pageTitle = 'System Diagnostics & Performance';
 </AdminLayout>
 
 <script>
-  import { clientCache } from '@utils/clientCache';
   import {
     escapeHtml,
     formatAdminTime,
@@ -340,6 +339,7 @@ const pageTitle = 'System Diagnostics & Performance';
 
     let autoPollTimer: any = null;
     let isAutoPolling = false;
+    let activeLogsController: AbortController | null = null;
 
     let logsList: any[] = [];
     const urlParams = new URLSearchParams(window.location.search);
@@ -396,6 +396,7 @@ const pageTitle = 'System Diagnostics & Performance';
       nextId: 'pagination-next',
       currentId: 'pagination-current',
       itemLabel: 'logs',
+      signal,
       onPageChange: (newPage) => {
         currentPage = newPage;
         loadLogs();
@@ -798,7 +799,9 @@ const pageTitle = 'System Diagnostics & Performance';
 
     async function loadLogs(updateUrl = true, pushUrl = true) {
       if (updateUrl) syncUrl(pushUrl);
-      const cacheKey = `admin:logs:${currentLevel}:${currentEventCode}:${currentHealth}:${currentTimeWindow}:${currentSearch}:${currentSort}:${currentPage}`;
+      activeLogsController?.abort();
+      activeLogsController = new AbortController();
+      const reqSignal = activeLogsController.signal;
       try {
         const query = new URLSearchParams();
         if (currentLevel && currentLevel !== 'ALL') query.set('level', currentLevel);
@@ -810,28 +813,27 @@ const pageTitle = 'System Diagnostics & Performance';
         query.set('limit', String(limit));
         query.set('page', String(currentPage));
 
-        await clientCache.fetchWithCache(
-          cacheKey,
-          `/api/admin/logs?${query.toString()}`,
-          {
-            mode: 'swr',
-            onData: (data: any) => {
-              if (!data?.success) return;
-              logsList = data.logs || [];
-              if (metricTotal) metricTotal.textContent = data.stats?.total ?? 0;
-              if (metricErrors) metricErrors.textContent = data.stats?.errors ?? 0;
-              if (metricWarns) metricWarns.textContent = data.stats?.warns ?? 0;
-              if (metricSlow) metricSlow.textContent = data.stats?.slow ?? 0;
+        const res = await fetch(`/api/admin/logs?${query.toString()}`, {
+          signal: reqSignal,
+          cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data: any = await res.json();
+        if (reqSignal.aborted || !data?.success) return;
 
-              renderBottlenecks(data.bottlenecks || []);
+        logsList = data.logs || [];
+        if (metricTotal) metricTotal.textContent = data.stats?.total ?? 0;
+        if (metricErrors) metricErrors.textContent = data.stats?.errors ?? 0;
+        if (metricWarns) metricWarns.textContent = data.stats?.warns ?? 0;
+        if (metricSlow) metricSlow.textContent = data.stats?.slow ?? 0;
 
-              if (skeletonEl) skeletonEl.classList.add('hidden');
-              renderRows(logsList);
-              pagination.render(data.page || currentPage, data.totalPages || 1, data.total ?? logsList.length, limit);
-            },
-          }
-        );
-      } catch (err) {
+        renderBottlenecks(data.bottlenecks || []);
+
+        if (skeletonEl) skeletonEl.classList.add('hidden');
+        renderRows(logsList);
+        pagination.render(data.page || currentPage, data.totalPages || 1, data.total ?? logsList.length, limit);
+      } catch (err: any) {
+        if (err?.name === 'AbortError' || reqSignal.aborted) return;
         console.error('Error fetching logs:', err);
         if (skeletonEl) skeletonEl.classList.add('hidden');
         if (tableScrollArea) tableScrollArea.classList.add('hidden');
@@ -962,6 +964,8 @@ const pageTitle = 'System Diagnostics & Performance';
     }, { signal });
 
     signal.addEventListener('abort', () => {
+      activeLogsController?.abort();
+      activeLogsController = null;
       if (autoPollTimer) {
         clearInterval(autoPollTimer);
         autoPollTimer = null;
@@ -1050,7 +1054,6 @@ const pageTitle = 'System Diagnostics & Performance';
           const data = await res.json();
           if (data.success) {
             (window as any).__showToast?.('All diagnostic logs cleared', 'info');
-            await clientCache.invalidatePrefix('admin:logs:');
             clearConfirmModal.close();
             currentPage = 1;
             loadLogs();
