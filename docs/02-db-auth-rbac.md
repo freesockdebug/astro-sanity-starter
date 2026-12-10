@@ -114,6 +114,16 @@ sequenceDiagram
 - **买手端数据隔离 (`/orders` & `/api/orders/*`)**：
   - 买手只能查询或导出满足 `user_id = session.id OR LOWER(buyer_email) = LOWER(session.email)` 的自身询盘单。
 
+### 4.3 API Key 哈希鉴权与 MCP 同源管控 (`src/db/apiKeys.repo.ts` & `src/utils/mcp.ts`)
+- **方案 B 摘要落库与分级缓存**：
+  - `api_keys` 表仅保存 `key_prefix`（如 `gw_live_...`）与 SHA-256 哈希 `key_hash`，明文仅在生成/重置时返回一次。
+  - 校验路径通过 `apiKeyLookupCache`（`createKeyedCache`，L1 内存 5 分钟 + KV `auth:apikey:v1` + D1/Postgres）加速，并通过 `SecurityService.timingSafeEqual` 二次确认；重置或吊销时用 `db.batch` 原子作废旧 Key 并立即 `.evict(oldHash)` 清除 L1 与 KV 缓存。
+- **双端自助与管理员重置入口**：
+  - 所有已登录且未封禁用户（普通买手、运营成员与超级管理员）均可在 `/account`（调用 `/api/user/api-key`）生成、重置或吊销自己的 MCP Key；后台工作人员亦可在右上角账号菜单「My MCP API Key」弹窗快捷重置自身 Key。
+  - 具备 `users:block` 权限的管理员可在 `/admin/users` 客户详情抽屉内重置/吊销目标客户 Key（调用 `/api/admin/users/[id]/api-key`，普通操作员不可重置其他管理员 Key），所有后台重置/吊销均写入 `admin_audit_logs`（仅记录脱敏 `key_prefix`）。
+- **MCP 与网页端 100% 同源管控**：
+  - `POST /mcp`（Streamable HTTP JSON-RPC 2.0）在 `authenticateMcpRequest` 中复用 `users` 状态守卫（`BLOCKED` 直接 `403`）、`resolveAdminContext`、`hasPermission` 与 `canAccessRecordByDataScope`（`ALL` / `SELF_AND_POOL` / `SELF_ONLY`），动态过滤 `tools/list` 并做 `tools/call` 服务端二次权限与行级隔离校验。
+
 
 ---
 
@@ -127,7 +137,7 @@ sequenceDiagram
 | **`DB-ADV-02`** | 双引擎 SQL 方言与 UTC 时间戳兼容性 | 禁止在 SQL 中使用 PostgreSQL 不兼容的双参数 `MAX(a, b)` 标量写法；时间过滤必须使用 `formatUtcCutoff` 空格分隔 UTC 字符串。 |
 | **`DB-ADV-03`** | `/api/admin/*` 零信任鉴权守卫全覆盖 | 所有 `/src/pages/api/admin/**/*.ts` 路由必须调用 `authGuards.ts` / `auth.ts` 鉴权守卫，严禁裸奔。 |
 | **`DB-ADV-04`** | RBAC 静态角色权限严禁被冷启动 DDL `UPDATE` 覆盖 | `rbac.repo.ts` 初始化仅允许 `INSERT OR IGNORE`，严禁在启动时 `UPDATE admin_roles SET permissions = ...` 抹除后台自定义角色权限。 |
-| **`DB-ADV-05`** | 三方 Schema 表与索引集合一致性 (`src/db/schema.ts` ↔ `db/schema.sql` ↔ `db/schema.postgres.sql`) | 自动提取并比对三份 Schema 文件中的 `CREATE TABLE`（13 张表）与 `CREATE INDEX`（25 个核心索引），杜绝单边修改引发 D1 与 Postgres 结构漂移。 |
+| **`DB-ADV-05`** | 三方 Schema 表与索引集合一致性 (`src/db/schema.ts` ↔ `db/schema.sql` ↔ `db/schema.postgres.sql`) | 自动提取并比对三份 Schema 文件中的 `CREATE TABLE`（14 张表）与 `CREATE INDEX`（30 个核心索引），杜绝单边修改引发 D1 与 Postgres 结构漂移。 |
 | **`DB-ADV-06`** | 边缘 Worker 请求级 Postgres 连接主动回收与禁止顶层静态引入 `node:fs`/`node:path` | `src/db/client.ts` 必须在 `getLocalNodeDb()` 中按需惰性加载 `node:fs`/`node:path`/`node:sqlite`，并在 `activeProfiler.registerCleanup` 中注册 Worker 级 `sqlClient.end({ timeout: 0 })`，由 `middleware.ts` `finally` 块统一回收连接。 |
 | **`02-db-auth-rbac:runtime-consistency-verify`** | 内存级 `PreflightTest.verify()`（方言转换 + 并发读折叠 + Read-Your-Writes 屏障） | 在内存中检验 `toPostgresSql` 对单引号字符串字面量内 `?` 的免疫转换、`formatUtcCutoff` 字典序时间戳格式，以及 `RequestDeduplicatingDbClient` 10 并发读单次折叠与 `execute()` 写后立即清空 `inFlightReads` 屏障。 |
 

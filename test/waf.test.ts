@@ -1475,3 +1475,66 @@ test('preloadEdgeIsolate hydrates cold Isolate from colo-shared L0 cache with 0 
     }
   }
 });
+
+test('EdgeWafService exempts valid-format gw_live_ API key /mcp traffic from non-scanner bot blocks while enforcing sys_bot_scanner', () => {
+  const settings = {
+    waf_active_modes: ['block_malicious_ips', 'strict_rate_limiting', 'bot_challenge'] as ('block_malicious_ips' | 'strict_rate_limiting' | 'bot_challenge')[],
+    waf_ip_whitelist: '',
+    waf_ip_blacklist: '',
+    waf_rule_config: {
+      malicious: { enableProbePaths: true, enableSqli: true, enableXss: true, enablePathTraversal: true },
+      bot: { blockEmptyUa: true, blockCliScrapers: true, blockAiCrawlers: true, blockScannerTools: true },
+    },
+  };
+  const runtime = compileWafRuntime({ rules: buildSystemWafRulesSeed(), ipAcl: [] });
+  const fakeSyntaxKey = `gw_live_${'a'.repeat(48)}`;
+
+  // 1. Without gw_live_ key, AI/CLI/Empty UA on /mcp is blocked by bot_challenge
+  const noKeyClaude = EdgeWafService.evaluate(
+    {
+      clientIp: '198.51.100.10',
+      pathname: '/mcp',
+      method: 'POST',
+      headers: new Headers({ 'user-agent': 'Claude-User/1.0' }),
+    },
+    settings,
+    runtime
+  );
+  assert.equal(noKeyClaude.allowed, false);
+  assert.equal(noKeyClaude.code, 'WAF_BOT_CHALLENGE');
+
+  // 2. With gw_live_ key, Claude/curl/empty UA on /mcp passes bot_challenge
+  for (const ua of ['Claude-User/1.0', 'curl/8.5.0', '']) {
+    const withKeyRes = EdgeWafService.evaluate(
+      {
+        clientIp: '198.51.100.11',
+        pathname: '/mcp',
+        method: 'POST',
+        headers: new Headers({
+          ...(ua ? { 'user-agent': ua } : {}),
+          authorization: `Bearer ${fakeSyntaxKey}`,
+        }),
+      },
+      settings,
+      runtime
+    );
+    assert.equal(withKeyRes.allowed, true, `Expected /mcp with gw_live_ key and UA "${ua}" to pass`);
+  }
+
+  // 3. Even with gw_live_ key, vulnerability scanners (sqlmap) remain blocked by sys_bot_scanner
+  const scannerRes = EdgeWafService.evaluate(
+    {
+      clientIp: '198.51.100.12',
+      pathname: '/mcp',
+      method: 'POST',
+      headers: new Headers({
+        'user-agent': 'sqlmap/1.8',
+        'x-api-key': fakeSyntaxKey,
+      }),
+    },
+    settings,
+    runtime
+  );
+  assert.equal(scannerRes.allowed, false);
+  assert.equal(scannerRes.ruleId, 'sys_bot_scanner');
+});

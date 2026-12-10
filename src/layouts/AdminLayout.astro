@@ -261,6 +261,17 @@ const enableImageProxy = SanityImageService.isProxyEnabled();
                     <span>System Settings</span>
                   </a>
                 )}
+
+                <button
+                  type="button"
+                  id="admin-open-mcp-key-btn"
+                  class="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-[#1d1d1f] hover:bg-[#f5f5f7] transition-colors font-medium cursor-pointer text-left"
+                >
+                  <svg class="w-3.5 h-3.5 text-[#52525b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.75">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+                  </svg>
+                  <span>My MCP API Key</span>
+                </button>
               </div>
 
               <!-- Sign Out -->
@@ -913,6 +924,70 @@ const enableImageProxy = SanityImageService.isProxyEnabled();
       };
     })();
         </script>
+
+        <dialog
+          id="admin-mcp-key-modal"
+          class="m-auto w-[min(92vw,32rem)] rounded-2xl bg-white border border-black/10 p-0 shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-xs text-xs text-[#1d1d1f]"
+        >
+          <div class="px-5 py-4 border-b border-black/5 flex items-center justify-between">
+            <div>
+              <h3 class="text-sm font-semibold text-[#1d1d1f]">My MCP API Key</h3>
+              <p class="text-[11px] text-[#86868b] mt-0.5">Inherits your web RBAC role &amp; DataScope ({roleDisplay} / {dataScope})</p>
+            </div>
+            <button type="button" id="admin-mcp-key-close" class="p-1 rounded-lg text-[#86868b] hover:text-black hover:bg-[#f5f5f7] cursor-pointer">✕</button>
+          </div>
+
+          <div class="p-5 space-y-4">
+            <div class="grid grid-cols-2 gap-2.5 text-[11px]">
+              <div class="p-2.5 rounded-xl bg-[#f5f5f7] border border-black/5">
+                <span class="text-[10px] text-[#86868b] block">Current Key Prefix</span>
+                <code id="admin-mcp-prefix" class="font-mono font-semibold text-[#1d1d1f]">Loading...</code>
+              </div>
+              <div class="p-2.5 rounded-xl bg-[#f5f5f7] border border-black/5">
+                <span class="text-[10px] text-[#86868b] block">Last Used</span>
+                <span id="admin-mcp-last-used" class="font-mono text-[#52525b]">—</span>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-xl bg-[#f5f5f7] border border-black/5 text-[11px]">
+              <span class="text-[10px] text-[#86868b] block">Endpoint (Streamable HTTP)</span>
+              <code id="admin-mcp-endpoint" class="font-mono text-[#1d1d1f] break-all">/mcp</code>
+            </div>
+
+            <div id="admin-mcp-secret-box" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+              <p class="text-[11px] font-semibold text-amber-900">Copy now — shown once only:</p>
+              <div class="flex items-center gap-2">
+                <input
+                  id="admin-mcp-plaintext"
+                  type="text"
+                  readonly
+                  class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 font-mono text-[11px] select-all"
+                />
+                <button type="button" id="admin-mcp-copy" class="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-black text-white text-[11px] font-semibold cursor-pointer">Copy</button>
+              </div>
+              <pre id="admin-mcp-snippet" class="p-2.5 rounded-lg bg-[#1d1d1f] text-zinc-100 font-mono text-[10px] overflow-x-auto"></pre>
+            </div>
+
+            <div id="admin-mcp-feedback" class="hidden p-2.5 rounded-xl text-[11px] font-medium"></div>
+
+            <div class="flex items-center justify-end gap-2 pt-2 border-t border-black/5">
+              <button
+                type="button"
+                id="admin-mcp-revoke"
+                class="hidden px-3 py-2 rounded-xl text-xs font-semibold border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 cursor-pointer disabled:opacity-50"
+              >
+                Revoke Key
+              </button>
+              <button
+                type="button"
+                id="admin-mcp-reset"
+                class="px-4 py-2 rounded-xl text-xs font-semibold bg-[#1d1d1f] hover:bg-black text-white cursor-pointer disabled:opacity-50"
+              >
+                Generate / Reset Key
+              </button>
+            </div>
+          </div>
+        </dialog>
       </>
     )
   }
@@ -923,5 +998,137 @@ const enableImageProxy = SanityImageService.isProxyEnabled();
     initAppShellRouter({ scope: 'admin' });
     hydrateAdminTimes();
     document.addEventListener('shell:page-load', () => hydrateAdminTimes());
+
+    (function initAdminMcpKeyModal() {
+      const openBtn = document.getElementById('admin-open-mcp-key-btn');
+      const modal = document.getElementById('admin-mcp-key-modal') as HTMLDialogElement | null;
+      if (!openBtn || !modal) return;
+
+      const closeBtn = document.getElementById('admin-mcp-key-close');
+      const prefixEl = document.getElementById('admin-mcp-prefix');
+      const lastUsedEl = document.getElementById('admin-mcp-last-used');
+      const endpointEl = document.getElementById('admin-mcp-endpoint');
+      const secretBox = document.getElementById('admin-mcp-secret-box');
+      const plainInput = document.getElementById('admin-mcp-plaintext') as HTMLInputElement | null;
+      const copyBtn = document.getElementById('admin-mcp-copy') as HTMLButtonElement | null;
+      const snippetEl = document.getElementById('admin-mcp-snippet');
+      const feedbackEl = document.getElementById('admin-mcp-feedback');
+      const resetBtn = document.getElementById('admin-mcp-reset') as HTMLButtonElement | null;
+      const revokeBtn = document.getElementById('admin-mcp-revoke') as HTMLButtonElement | null;
+
+      let hasActiveKey = false;
+      const endpointUrl = `${window.location.origin}/mcp`;
+      if (endpointEl) endpointEl.textContent = endpointUrl;
+
+      const renderMeta = (meta: any | null) => {
+        hasActiveKey = Boolean(meta && meta.key_prefix);
+        if (prefixEl) prefixEl.textContent = hasActiveKey ? `${meta.key_prefix}••••••••` : 'Not generated';
+        if (lastUsedEl) lastUsedEl.textContent = hasActiveKey ? (meta.last_used_at || 'Never used') : '—';
+        if (resetBtn) resetBtn.textContent = hasActiveKey ? 'Reset Key' : 'Generate Key';
+        if (revokeBtn) revokeBtn.classList.toggle('hidden', !hasActiveKey);
+      };
+
+      openBtn.addEventListener('click', async () => {
+        document.getElementById('admin-account-popover')?.classList.add('hidden');
+        secretBox?.classList.add('hidden');
+        if (feedbackEl) feedbackEl.className = 'hidden';
+        if (prefixEl) prefixEl.textContent = 'Loading...';
+        if (!modal.open) modal.showModal();
+        try {
+          const res = await fetch('/api/user/api-key');
+          const data: any = await res.json();
+          if (res.ok) renderMeta(data.apiKey);
+          else throw new Error(data?.error || 'Failed to load key info');
+        } catch (err: any) {
+          if (prefixEl) prefixEl.textContent = 'Error';
+          if (feedbackEl) {
+            feedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+            feedbackEl.textContent = err?.message || 'Load failed';
+          }
+        }
+      });
+
+      closeBtn?.addEventListener('click', () => {
+        if (modal.open) modal.close();
+      });
+
+      resetBtn?.addEventListener('click', async () => {
+        if (hasActiveKey && !window.confirm('Resetting your MCP API Key will immediately invalidate your previous key. Continue?')) {
+          return;
+        }
+        resetBtn.disabled = true;
+        if (feedbackEl) feedbackEl.className = 'hidden';
+        try {
+          const res = await fetch('/api/user/api-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'reset' }),
+          });
+          const data: any = await res.json();
+          if (!res.ok || !data.rawKey) throw new Error(data?.error || 'Reset failed');
+          renderMeta(data.apiKey);
+          if (plainInput) plainInput.value = data.rawKey;
+          if (snippetEl) {
+            snippetEl.textContent = JSON.stringify({
+              mcpServers: {
+                gwenvenni: {
+                  url: endpointUrl,
+                  headers: { Authorization: `Bearer ${data.rawKey}` },
+                },
+              },
+            }, null, 2);
+          }
+          secretBox?.classList.remove('hidden');
+        } catch (err: any) {
+          if (feedbackEl) {
+            feedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+            feedbackEl.textContent = err?.message || 'Reset failed';
+          }
+        } finally {
+          resetBtn.disabled = false;
+        }
+      });
+
+      revokeBtn?.addEventListener('click', async () => {
+        if (!window.confirm('Revoke your MCP API Key? Any client using it will stop working immediately.')) return;
+        revokeBtn.disabled = true;
+        if (feedbackEl) feedbackEl.className = 'hidden';
+        try {
+          const res = await fetch('/api/user/api-key', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ action: 'revoke' }),
+          });
+          const data: any = await res.json();
+          if (!res.ok) throw new Error(data?.error || 'Revoke failed');
+          renderMeta(null);
+          secretBox?.classList.add('hidden');
+          if (plainInput) plainInput.value = '';
+          if (feedbackEl) {
+            feedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 block';
+            feedbackEl.textContent = '✓ MCP API Key revoked.';
+          }
+        } catch (err: any) {
+          if (feedbackEl) {
+            feedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+            feedbackEl.textContent = err?.message || 'Revoke failed';
+          }
+        } finally {
+          revokeBtn.disabled = false;
+        }
+      });
+
+      copyBtn?.addEventListener('click', async () => {
+        const val = plainInput?.value || '';
+        if (!val) return;
+        try {
+          await navigator.clipboard.writeText(val);
+          copyBtn.textContent = 'Copied!';
+          setTimeout(() => {
+            if (copyBtn) copyBtn.textContent = 'Copy';
+          }, 1500);
+        } catch {}
+      });
+    })();
   </script>
 </Layout>

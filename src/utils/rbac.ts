@@ -147,3 +147,20 @@ export function hasMenu(adminCtx: AdminContextInfo | null | undefined, menuKey: 
   return adminCtx.menus.includes(menuKey);
 }
 
+export function canAccessRecordByDataScope(
+  adminCtx: AdminContextInfo | null | undefined,
+  assignedTo?: string | null
+): boolean {
+  if (!adminCtx) return false;
+  if (adminCtx.isRootAdmin || adminCtx.dataScope === 'ALL') return true;
+  const assignedEmail = (assignedTo || '').trim().toLowerCase();
+  const selfEmail = adminCtx.email.trim().toLowerCase();
+  if (adminCtx.dataScope === 'SELF_ONLY') {
+    return assignedEmail === selfEmail;
+  }
+  if (adminCtx.dataScope === 'SELF_AND_POOL') {
+    return !assignedEmail || assignedEmail === selfEmail;
+  }
+  return false;
+}
+

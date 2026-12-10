@@ -262,6 +262,52 @@ const pageTitle = 'Customer & Access Management';
           {!canBlock && <p class="text-[10px] text-[#86868b] mt-1">Requires users:block permission to suspend accounts</p>}
         </div>
 
+        <!-- MCP API Key Governance -->
+        <div class="p-3 rounded-xl bg-[#f5f5f7] border border-black/5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <span class="block font-semibold text-[11px] text-[#1d1d1f]">MCP API Key</span>
+              <span id="drawer-mcp-meta" class="text-[10px] font-mono text-[#86868b]">Loading...</span>
+            </div>
+            {canBlock && (
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  id="drawer-mcp-reset-btn"
+                  class="px-2.5 py-1 rounded-lg bg-[#1d1d1f] hover:bg-black text-white text-[10px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Reset Key
+                </button>
+                <button
+                  type="button"
+                  id="drawer-mcp-revoke-btn"
+                  class="hidden px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[10px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  Revoke
+                </button>
+              </div>
+            )}
+          </div>
+          <div id="drawer-mcp-secret-box" class="hidden p-2 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5">
+            <p class="text-[10px] font-semibold text-amber-900">New MCP Key (copy now, shown once):</p>
+            <div class="flex items-center gap-1.5">
+              <input
+                id="drawer-mcp-plaintext"
+                type="text"
+                readonly
+                class="flex-1 px-2 py-1 rounded bg-white border border-amber-300 font-mono text-[10px] select-all"
+              />
+              <button
+                type="button"
+                id="drawer-mcp-copy-btn"
+                class="px-2 py-1 rounded bg-amber-900 text-white text-[10px] font-semibold cursor-pointer"
+              >
+                Copy
+              </button>
+            </div>
+          </div>
+        </div>
+
         <!-- Assigned Sales Rep -->
         <div>
           <label class="block font-semibold mb-1.5 text-[11px] text-[#52525b]">Assigned Sales Rep</label>
@@ -814,6 +860,32 @@ const pageTitle = 'Customer & Access Management';
     if (loginsListEl) loginsListEl.innerHTML = '';
     ordersLoadingEl?.classList.remove('hidden');
 
+    const mcpMetaEl = document.getElementById('drawer-mcp-meta');
+    const mcpResetBtn = document.getElementById('drawer-mcp-reset-btn') as HTMLButtonElement | null;
+    const mcpRevokeBtn = document.getElementById('drawer-mcp-revoke-btn') as HTMLButtonElement | null;
+    const mcpSecretBox = document.getElementById('drawer-mcp-secret-box');
+    const mcpPlainInput = document.getElementById('drawer-mcp-plaintext') as HTMLInputElement | null;
+    mcpSecretBox?.classList.add('hidden');
+    if (mcpPlainInput) mcpPlainInput.value = '';
+    if (mcpMetaEl) mcpMetaEl.textContent = 'Loading...';
+    mcpRevokeBtn?.classList.add('hidden');
+
+    fetch(`/api/admin/users/${userId}/api-key`, { signal: currentDrawerController.signal })
+      .then((r) => r.json())
+      .then((res: any) => {
+        const keyMeta = res?.apiKey;
+        if (mcpMetaEl) {
+          mcpMetaEl.textContent = keyMeta?.key_prefix
+            ? `${keyMeta.key_prefix}•••• (Last used: ${keyMeta.last_used_at || 'Never'})`
+            : 'No active MCP key';
+        }
+        if (mcpResetBtn) mcpResetBtn.textContent = keyMeta?.key_prefix ? 'Reset Key' : 'Generate Key';
+        mcpRevokeBtn?.classList.toggle('hidden', !keyMeta?.key_prefix);
+      })
+      .catch((e) => {
+        if (e?.name !== 'AbortError' && mcpMetaEl) mcpMetaEl.textContent = 'Unavailable';
+      });
+
     try {
       const data: any = await clientCache.fetchWithCache(
         `admin:user:${userId}`,
@@ -969,6 +1041,95 @@ const pageTitle = 'Customer & Access Management';
 
     loadRecentDetails(id);
     showDrawer();
+  });
+
+  document.getElementById('drawer-mcp-reset-btn')?.addEventListener('click', async () => {
+    const id = userIdInput?.value;
+    if (!id) return;
+    if (!window.confirm('Reset this user\'s MCP API Key? Any previous key for this user will stop working immediately.')) return;
+
+    const btn = document.getElementById('drawer-mcp-reset-btn') as HTMLButtonElement | null;
+    const revokeBtn = document.getElementById('drawer-mcp-revoke-btn');
+    const metaEl = document.getElementById('drawer-mcp-meta');
+    const secretBox = document.getElementById('drawer-mcp-secret-box');
+    const plainInput = document.getElementById('drawer-mcp-plaintext') as HTMLInputElement | null;
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/users/${id}/api-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'reset' }),
+      });
+      const data: any = await res.json();
+      if (!res.ok || !data.rawKey) throw new Error(data?.error || 'Failed to reset MCP key');
+      if (metaEl && data.apiKey?.key_prefix) {
+        metaEl.textContent = `${data.apiKey.key_prefix}•••• (Just generated)`;
+      }
+      if (plainInput) plainInput.value = data.rawKey;
+      secretBox?.classList.remove('hidden');
+      revokeBtn?.classList.remove('hidden');
+      if (btn) btn.textContent = 'Reset Key';
+      (window as any).__showToast?.('MCP API Key reset', 'success');
+    } catch (err: any) {
+      if (feedbackEl) {
+        feedbackEl.className = 'p-3 rounded-xl text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+        feedbackEl.textContent = err?.message || 'Failed to reset MCP key';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  });
+
+  document.getElementById('drawer-mcp-revoke-btn')?.addEventListener('click', async () => {
+    const id = userIdInput?.value;
+    if (!id) return;
+    if (!window.confirm('Revoke this user\'s MCP API Key immediately?')) return;
+
+    const revokeBtn = document.getElementById('drawer-mcp-revoke-btn') as HTMLButtonElement | null;
+    const resetBtn = document.getElementById('drawer-mcp-reset-btn');
+    const metaEl = document.getElementById('drawer-mcp-meta');
+    const secretBox = document.getElementById('drawer-mcp-secret-box');
+    const plainInput = document.getElementById('drawer-mcp-plaintext') as HTMLInputElement | null;
+
+    if (revokeBtn) revokeBtn.disabled = true;
+    try {
+      const res = await fetch(`/api/admin/users/${id}/api-key`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'revoke' }),
+      });
+      const data: any = await res.json();
+      if (!res.ok) throw new Error(data?.error || 'Failed to revoke MCP key');
+      if (metaEl) metaEl.textContent = 'No active MCP key';
+      if (plainInput) plainInput.value = '';
+      secretBox?.classList.add('hidden');
+      revokeBtn?.classList.add('hidden');
+      if (resetBtn) resetBtn.textContent = 'Generate Key';
+      (window as any).__showToast?.('MCP API Key revoked', 'success');
+    } catch (err: any) {
+      if (feedbackEl) {
+        feedbackEl.className = 'p-3 rounded-xl text-xs font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+        feedbackEl.textContent = err?.message || 'Failed to revoke MCP key';
+      }
+    } finally {
+      if (revokeBtn) revokeBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('drawer-mcp-copy-btn')?.addEventListener('click', async () => {
+    const plainInput = document.getElementById('drawer-mcp-plaintext') as HTMLInputElement | null;
+    const copyBtn = document.getElementById('drawer-mcp-copy-btn');
+    if (!plainInput?.value) return;
+    try {
+      await navigator.clipboard.writeText(plainInput.value);
+      if (copyBtn) {
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => {
+          if (copyBtn) copyBtn.textContent = 'Copy';
+        }, 1500);
+      }
+    } catch {}
   });
 
   saveBtn?.addEventListener('click', async () => {

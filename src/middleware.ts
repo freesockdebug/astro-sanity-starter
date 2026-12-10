@@ -493,7 +493,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
         { cfEnv, ctx: runtimeCtx }
       );
 
-      if (pathname.startsWith('/api/')) {
+      if (pathname.startsWith('/api/') || pathname === '/mcp' || pathname.startsWith('/mcp/')) {
         return new Response(
           JSON.stringify({
             error: 'Internal Server Error',
@@ -534,6 +534,8 @@ function isPublicCacheablePageGet(request: Request, pathname: string, url: URL):
     isOrdersPath ||
     isAccountPath ||
     isAdminPath ||
+    pathname === '/mcp' ||
+    pathname.startsWith('/mcp/') ||
     pathname.startsWith('/api/') ||
     pathname.startsWith('/studio') ||
     pathname.startsWith('/cdn-image/') ||
@@ -609,6 +611,8 @@ async function handleRequest(context: any, next: any, pathname: string, url: URL
 
   if (
     isPrivateUserPath ||
+    pathname === '/mcp' ||
+    pathname.startsWith('/mcp/') ||
     pathname.startsWith('/api/') ||
     pathname.startsWith('/studio') ||
     pathname.startsWith('/cdn-image/') ||

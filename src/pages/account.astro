@@ -5,7 +5,7 @@ import LocalTime from '@components/LocalTime.astro';
 import TierBadge from '@components/TierBadge.astro';
 import { getBuyerContext, getRuntimeEnv } from '@utils/auth';
 import { getDictMap } from '@utils/dicts';
-import { getUserLoginHistory } from '@db';
+import { getActiveApiKeyMeta, getUserLoginHistory } from '@db';
 import { getLangFromUrl, useTranslations } from '@i18n';
 import { env as cfEnv } from 'cloudflare:workers';
 
@@ -18,10 +18,12 @@ const { sessionUser, dbUser, systemSettings, redirectResponse } = await getBuyer
 if (redirectResponse) return redirectResponse;
 
 const tier = dbUser?.tier || 'STANDARD';
-const [loginHistory, tierDictMap] = await Promise.all([
+const [loginHistory, tierDictMap, initialApiKey] = await Promise.all([
   getUserLoginHistory(sessionUser!.id, 20),
   getDictMap(cfEnv, 'customer_tiers').catch(() => ({})),
+  getActiveApiKeyMeta(sessionUser!.id, sessionUser!.email).catch(() => null),
 ]);
+const mcpEndpointUrl = new URL('/mcp', Astro.url.origin).toString();
 const activeTierMeta = tierDictMap[tier.toUpperCase()]?.meta || {};
 const logtoEndpoint = getRuntimeEnv('LOGTO_ENDPOINT', cfEnv);
 const whatsappNumber = systemSettings?.whatsapp_number || getRuntimeEnv('PUBLIC_WHATSAPP_NUMBER', cfEnv) || import.meta.env.PUBLIC_WHATSAPP_NUMBER || '';
@@ -187,6 +189,106 @@ const TIER_PERKS = [
                 </svg>
                 <span>{t('account.changePasswordBtn')}</span>
               </button>
+            </div>
+
+            <!-- MCP API Key Management Card -->
+            <div
+              id="mcp-api-key-card"
+              class="p-4 rounded-xl bg-[#f5f5f7] border border-black/5 space-y-3"
+              data-endpoint={mcpEndpointUrl}
+              data-msg-generate={t('account.mcpGenerateBtn')}
+              data-msg-reset={t('account.mcpResetBtn')}
+              data-msg-revoke={t('account.mcpRevokeBtn')}
+              data-msg-confirm-reset={t('account.mcpResetConfirm')}
+              data-msg-confirm-revoke={t('account.mcpRevokeConfirm')}
+              data-msg-working={t('account.mcpWorking')}
+              data-msg-copied={t('account.mcpCopied')}
+              data-msg-copy={t('account.mcpCopyBtn')}
+              data-msg-revoked-ok={t('account.mcpRevokedOk')}
+              data-msg-not-configured={t('account.mcpNotConfigured')}
+              data-msg-active={t('account.mcpActive')}
+              data-msg-never-used={t('account.mcpNeverUsed')}
+            >
+              <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div class="space-y-1">
+                  <div class="flex items-center gap-2 flex-wrap">
+                    <span class="font-semibold text-xs text-[#1d1d1f]">{t('account.mcpTitle')}</span>
+                    <span
+                      id="mcp-key-status-badge"
+                      class={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${
+                        initialApiKey
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                          : 'bg-zinc-100 text-[#52525b] border-black/10'
+                      }`}
+                    >
+                      {initialApiKey ? t('account.mcpActive') : t('account.mcpNotConfigured')}
+                    </span>
+                  </div>
+                  <p class="text-[11px] text-[#86868b] max-w-lg leading-relaxed">
+                    {t('account.mcpDesc')}
+                  </p>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    id="btn-reset-mcp-key"
+                    class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#1d1d1f] hover:bg-black text-white transition-all shadow-2xs cursor-pointer disabled:opacity-50"
+                  >
+                    {initialApiKey ? t('account.mcpResetBtn') : t('account.mcpGenerateBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    id="btn-revoke-mcp-key"
+                    class={`px-3 py-2 rounded-xl text-xs font-semibold border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 transition-all cursor-pointer disabled:opacity-50 ${
+                      initialApiKey ? '' : 'hidden'
+                    }`}
+                  >
+                    {t('account.mcpRevokeBtn')}
+                  </button>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px] pt-1">
+                <div class="p-2.5 rounded-lg bg-white border border-black/5">
+                  <span class="text-[#86868b] block text-[10px]">{t('account.mcpEndpointLabel')}</span>
+                  <code class="font-mono text-[#1d1d1f] break-all">{mcpEndpointUrl}</code>
+                </div>
+                <div class="p-2.5 rounded-lg bg-white border border-black/5">
+                  <span class="text-[#86868b] block text-[10px]">{t('account.mcpLastUsed')}</span>
+                  <div class="flex items-center justify-between gap-2">
+                    <code id="mcp-key-prefix-display" class="font-mono font-semibold text-[#1d1d1f]">
+                      {initialApiKey ? `${initialApiKey.key_prefix}••••••••` : '—'}
+                    </code>
+                    <span id="mcp-key-last-used" class="text-[#86868b] font-mono text-[10px]">
+                      {initialApiKey ? (initialApiKey.last_used_at || t('account.mcpNeverUsed')) : '—'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div id="mcp-key-secret-box" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                <p class="text-[11px] font-semibold text-amber-900">{t('account.mcpOneTimeNotice')}</p>
+                <div class="flex items-center gap-2">
+                  <input
+                    id="mcp-key-plaintext-input"
+                    type="text"
+                    readonly
+                    value=""
+                    class="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-amber-300 font-mono text-[11px] text-[#1d1d1f] select-all"
+                  />
+                  <button
+                    type="button"
+                    id="btn-copy-mcp-key"
+                    class="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-black text-white text-[11px] font-semibold cursor-pointer shrink-0"
+                  >
+                    {t('account.mcpCopyBtn')}
+                  </button>
+                </div>
+                <pre id="mcp-client-snippet" class="p-2.5 rounded-lg bg-[#1d1d1f] text-zinc-100 font-mono text-[10px] overflow-x-auto leading-relaxed"></pre>
+              </div>
+
+              <div id="mcp-key-feedback" class="hidden p-2.5 rounded-xl text-[11px] font-medium"></div>
             </div>
           </div>
 
@@ -635,6 +737,134 @@ const TIER_PERKS = [
       submitBtnText.textContent = pwdMsgSave;
     }
   });
+
+  // MCP API Key management handling
+  const mcpCard = document.getElementById('mcp-api-key-card');
+  const mcpResetBtn = document.getElementById('btn-reset-mcp-key') as HTMLButtonElement | null;
+  const mcpRevokeBtn = document.getElementById('btn-revoke-mcp-key') as HTMLButtonElement | null;
+  const mcpStatusBadge = document.getElementById('mcp-key-status-badge');
+  const mcpPrefixEl = document.getElementById('mcp-key-prefix-display');
+  const mcpLastUsedEl = document.getElementById('mcp-key-last-used');
+  const mcpSecretBox = document.getElementById('mcp-key-secret-box');
+  const mcpPlainInput = document.getElementById('mcp-key-plaintext-input') as HTMLInputElement | null;
+  const mcpCopyBtn = document.getElementById('btn-copy-mcp-key') as HTMLButtonElement | null;
+  const mcpSnippetEl = document.getElementById('mcp-client-snippet');
+  const mcpFeedbackEl = document.getElementById('mcp-key-feedback');
+
+  if (mcpCard && mcpResetBtn) {
+    const endpoint = mcpCard.dataset.endpoint || `${window.location.origin}/mcp`;
+    const msgGenerate = mcpCard.dataset.msgGenerate || 'Generate API Key';
+    const msgReset = mcpCard.dataset.msgReset || 'Reset Key';
+    const msgRevoke = mcpCard.dataset.msgRevoke || 'Revoke';
+    const msgConfirmReset = mcpCard.dataset.msgConfirmReset || 'Resetting your MCP API Key will immediately invalidate the previous key. Continue?';
+    const msgConfirmRevoke = mcpCard.dataset.msgConfirmRevoke || 'Revoking your MCP API Key will disconnect all AI clients using it. Continue?';
+    const msgWorking = mcpCard.dataset.msgWorking || 'Processing...';
+    const msgCopied = mcpCard.dataset.msgCopied || 'Copied!';
+    const msgCopy = mcpCard.dataset.msgCopy || 'Copy Key';
+    const msgRevokedOk = mcpCard.dataset.msgRevokedOk || '✓ MCP API Key revoked.';
+    const msgNotConfigured = mcpCard.dataset.msgNotConfigured || 'Not generated yet';
+    const msgActive = mcpCard.dataset.msgActive || 'Active';
+    const msgNeverUsed = mcpCard.dataset.msgNeverUsed || 'Never used';
+
+    const updateMcpUiState = (meta: any | null) => {
+      const hasKey = Boolean(meta && meta.key_prefix);
+      mcpResetBtn.textContent = hasKey ? msgReset : msgGenerate;
+      if (mcpRevokeBtn) mcpRevokeBtn.classList.toggle('hidden', !hasKey);
+      if (mcpStatusBadge) {
+        mcpStatusBadge.textContent = hasKey ? msgActive : msgNotConfigured;
+        mcpStatusBadge.className = hasKey
+          ? 'px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-emerald-50 text-emerald-700 border-emerald-200/80'
+          : 'px-2 py-0.5 rounded-full text-[10px] font-semibold border bg-zinc-100 text-[#52525b] border-black/10';
+      }
+      if (mcpPrefixEl) mcpPrefixEl.textContent = hasKey ? `${meta.key_prefix}••••••••` : '—';
+      if (mcpLastUsedEl) mcpLastUsedEl.textContent = hasKey ? (meta.last_used_at || msgNeverUsed) : '—';
+    };
+
+    mcpResetBtn.addEventListener('click', async () => {
+      const hasExisting = Boolean(mcpRevokeBtn && !mcpRevokeBtn.classList.contains('hidden'));
+      if (hasExisting && !window.confirm(msgConfirmReset)) return;
+      mcpResetBtn.disabled = true;
+      mcpResetBtn.textContent = msgWorking;
+      if (mcpFeedbackEl) mcpFeedbackEl.className = 'hidden';
+
+      try {
+        const res = await fetch('/api/user/api-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'reset' }),
+        });
+        const data: any = await res.json();
+        if (!res.ok || !data.rawKey) {
+          throw new Error(data?.error || 'Failed to reset MCP API Key.');
+        }
+        updateMcpUiState(data.apiKey);
+        if (mcpPlainInput) mcpPlainInput.value = data.rawKey;
+        if (mcpSnippetEl) {
+          mcpSnippetEl.textContent = JSON.stringify({
+            mcpServers: {
+              gwenvenni: {
+                url: endpoint,
+                headers: { Authorization: `Bearer ${data.rawKey}` },
+              },
+            },
+          }, null, 2);
+        }
+        mcpSecretBox?.classList.remove('hidden');
+      } catch (err: any) {
+        if (mcpFeedbackEl) {
+          mcpFeedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+          mcpFeedbackEl.textContent = err?.message || 'Network error';
+        }
+        mcpResetBtn.textContent = hasExisting ? msgReset : msgGenerate;
+      } finally {
+        mcpResetBtn.disabled = false;
+      }
+    }, { signal });
+
+    mcpRevokeBtn?.addEventListener('click', async () => {
+      if (!window.confirm(msgConfirmRevoke)) return;
+      mcpRevokeBtn.disabled = true;
+      mcpRevokeBtn.textContent = msgWorking;
+      if (mcpFeedbackEl) mcpFeedbackEl.className = 'hidden';
+
+      try {
+        const res = await fetch('/api/user/api-key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'revoke' }),
+        });
+        const data: any = await res.json();
+        if (!res.ok) throw new Error(data?.error || 'Failed to revoke MCP API Key.');
+        updateMcpUiState(null);
+        mcpSecretBox?.classList.add('hidden');
+        if (mcpPlainInput) mcpPlainInput.value = '';
+        if (mcpFeedbackEl) {
+          mcpFeedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200 block';
+          mcpFeedbackEl.textContent = msgRevokedOk;
+        }
+      } catch (err: any) {
+        if (mcpFeedbackEl) {
+          mcpFeedbackEl.className = 'p-2.5 rounded-xl text-[11px] font-medium bg-rose-50 text-rose-800 border border-rose-200 block';
+          mcpFeedbackEl.textContent = err?.message || 'Network error';
+        }
+      } finally {
+        mcpRevokeBtn.disabled = false;
+        mcpRevokeBtn.textContent = msgRevoke;
+      }
+    }, { signal });
+
+    mcpCopyBtn?.addEventListener('click', async () => {
+      const val = mcpPlainInput?.value || '';
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        mcpCopyBtn.textContent = msgCopied;
+        setTimeout(() => {
+          if (mcpCopyBtn) mcpCopyBtn.textContent = msgCopy;
+        }, 1500);
+      } catch {}
+    }, { signal });
+  }
 }
 
 initAccountPage();

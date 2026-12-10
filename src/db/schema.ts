@@ -170,6 +170,20 @@ export const DDL_STATEMENTS = [
   created_by TEXT DEFAULT '',
   created_at TEXT DEFAULT (datetime('now'))
 )`,
+  `CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  user_email TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  label TEXT DEFAULT 'Default MCP Key',
+  last_used_at TEXT DEFAULT NULL,
+  last_used_ip TEXT DEFAULT '',
+  revoked_at TEXT DEFAULT NULL,
+  created_by TEXT DEFAULT '',
+  created_at TEXT DEFAULT (datetime('now')),
+  updated_at TEXT DEFAULT (datetime('now'))
+)`,
   `INSERT INTO admin_roles (code, name, data_scope, menus_json, permissions_json, description, is_system) VALUES
   ('super_admin', '超级管理员', 'ALL', '["dashboard","orders","users","products","pages","cms_config","cache","members","roles","dicts","waf","logins","logs","settings"]', '["*"]', '全局最高权限，拥有全站所有操作及系统设置能力', 1),
   ('content_editor', '内容与美工运营', 'ALL', '["products","pages","cms_config","cache"]', '["cms:read","cms:write","cache:purge"]', '负责商品管理、分类维护、页面积木编排与边缘缓存刷新', 1),
@@ -263,6 +277,8 @@ export const DDL_STATEMENTS = [
   ('audit_actions', 'CACHE_PURGE', 'Purge Edge/KV Cache', 'amber', '{"risk_level":"MEDIUM"}', 310),
   ('audit_actions', 'DELETE_ADMIN_MEMBER', 'Delete Admin Member', 'rose', '{"risk_level":"HIGH"}', 320),
   ('audit_actions', 'UPDATE_USER_META', 'Update Buyer CRM', 'slate', '{"risk_level":"LOW"}', 330),
+  ('audit_actions', 'RESET_API_KEY', 'Reset MCP API Key', 'amber', '{"risk_level":"MEDIUM"}', 340),
+  ('audit_actions', 'REVOKE_API_KEY', 'Revoke MCP API Key', 'rose', '{"risk_level":"HIGH"}', 345),
 
   ('currencies', 'USD', 'USD ($)', 'emerald', '{"symbol":"$"}', 10),
   ('currencies', 'EUR', 'EUR (€)', 'blue', '{"symbol":"€"}', 20),
@@ -311,7 +327,9 @@ export const DDL_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_waf_rules_enabled_priority ON waf_rules(is_enabled, priority, id)`,
   `CREATE INDEX IF NOT EXISTS idx_waf_ip_acl_type ON waf_ip_acl(list_type, expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_error_logs_waf_dedupe_v2 ON system_error_logs(source, client_ip, error_code, id DESC)`,
-  `CREATE INDEX IF NOT EXISTS idx_error_logs_source_created ON system_error_logs(source, created_at, id)`
+  `CREATE INDEX IF NOT EXISTS idx_error_logs_source_created ON system_error_logs(source, created_at, id)`,
+  `CREATE INDEX IF NOT EXISTS idx_api_keys_user_email ON api_keys(user_email, revoked_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_api_keys_user_id ON api_keys(user_id, revoked_at)`
 ];
 
 const MIGRATION_STATEMENTS: string[] = [

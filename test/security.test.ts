@@ -1,8 +1,59 @@
 // test/security.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+// @ts-ignore
+import { env as cfEnv } from 'cloudflare:workers';
 import { SecurityService, maskSecret, isMaskedSecret, sanitizeAdminSettings } from '../src/utils/security.js';
 import { createOAuthStateToken, verifyOAuthStateToken, buildLogtoAuthRedirect } from '../src/utils/auth.js';
+import {
+  apiKeyLookupCache,
+  assignOrder,
+  createOrder,
+  ensureSchema,
+  formatApiKeyPrefix,
+  generateRawApiKey,
+  getActiveApiKeyMeta,
+  hashApiKey,
+  invalidateUserStatusCache,
+  resetUserApiKey,
+  revokeUserApiKey,
+  updateUserAdminMeta,
+  upsertAdminMember,
+  upsertUserOnLogin,
+  verifyApiKeyByRaw,
+} from '../src/db/index.js';
+import { purgeRegisteredCaches } from '../src/utils/cache.js';
+import { invalidateAdminRbacCache } from '../src/utils/rbac.js';
+import { authenticateMcpRequest, handleMcpJsonRpc } from '../src/utils/mcp.js';
+
+function createMemoryD1() {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON;');
+
+  const wrapPrepared = (sql: string, params: any[] = []) => ({
+    bind: (...bound: any[]) => wrapPrepared(sql, bound),
+    all: async () => ({ results: sqlite.prepare(sql).all(...params) }),
+    first: async () => sqlite.prepare(sql).get(...params) ?? null,
+    run: async () => {
+      const info = sqlite.prepare(sql).run(...params);
+      return { meta: { changes: Number(info.changes || 0), last_row_id: info.lastInsertRowid ?? null } };
+    },
+  });
+
+  return {
+    sqlite,
+    prepare: (sql: string) => wrapPrepared(sql),
+    exec: async (sql: string) => {
+      sqlite.exec(sql);
+    },
+    batch: async (stmts: Array<{ run: () => Promise<any> }>) => {
+      const results = [];
+      for (const s of stmts) results.push(await s.run());
+      return results;
+    },
+  };
+}
 
 test('SecurityService.isSafeWebhookUrl allows public HTTPS endpoints and blocks SSRF vectors', () => {
   assert.equal(SecurityService.isSafeWebhookUrl('https://open.feishu.cn/open-apis/bot/v2/hook/abc'), true);
@@ -77,5 +128,253 @@ test('Stateless HMAC OAuth state token signs, verifies, rejects tampering/expiry
   const loc = new URL(res.headers.get('Location') || '');
   const stateParam = loc.searchParams.get('state') || '';
   assert.ok(await verifyOAuthStateToken(stateParam, env));
+});
+
+test('Scheme B API Key lifecycle: SHA-256 storage, reset invalidates previous key, revoke, and high-frequency valid calls', async () => {
+  const memD1 = createMemoryD1();
+  const prevDb = cfEnv.DB;
+  const prevProvider = cfEnv.DB_PROVIDER;
+  const prevAdmins = cfEnv.ADMIN_EMAILS;
+
+  cfEnv.DB = memD1;
+  cfEnv.DB_PROVIDER = 'd1';
+  cfEnv.ADMIN_EMAILS = 'root@example.com';
+
+  try {
+    await purgeRegisteredCaches('all', cfEnv);
+    await ensureSchema(memD1, true);
+
+    const raw1 = generateRawApiKey();
+    assert.match(raw1, /^gw_live_[0-9a-f]{48}$/);
+    const prefix1 = formatApiKeyPrefix(raw1);
+    const hash1 = await hashApiKey(raw1);
+    assert.equal(hash1.length, 64);
+    assert.notEqual(hash1, raw1);
+
+    const first = await resetUserApiKey({ userId: 'usr_buyer_1', userEmail: 'buyer1@example.com' }, cfEnv);
+    assert.match(first.rawKey, /^gw_live_[0-9a-f]{48}$/);
+    assert.equal(first.meta.key_prefix, formatApiKeyPrefix(first.rawKey));
+    assert.equal((first.meta as any).key_hash, undefined);
+
+    const verified1 = await verifyApiKeyByRaw(first.rawKey, cfEnv);
+    assert.ok(verified1);
+    assert.equal(verified1.user_email, 'buyer1@example.com');
+
+    // Resetting immediately invalidates the previous key in both DB and cache
+    const second = await resetUserApiKey({ userId: 'usr_buyer_1', userEmail: 'buyer1@example.com' }, cfEnv);
+    assert.notEqual(second.rawKey, first.rawKey);
+    assert.equal(await verifyApiKeyByRaw(first.rawKey, cfEnv), null);
+    const verified2 = await verifyApiKeyByRaw(second.rawKey, cfEnv);
+    assert.ok(verified2);
+    assert.equal(verified2.key_prefix, second.meta.key_prefix);
+
+    const activeMeta = await getActiveApiKeyMeta('usr_buyer_1', 'buyer1@example.com');
+    assert.equal(activeMeta?.key_prefix, second.meta.key_prefix);
+
+    // Legitimate authenticated traffic (>20 requests/min) must never trigger auth-fail throttling
+    for (let i = 0; i < 25; i++) {
+      const okAuth = await authenticateMcpRequest(
+        new Request('https://example.com/mcp', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${second.rawKey}`,
+            'cf-connecting-ip': '203.0.113.10',
+          },
+        }),
+        cfEnv
+      );
+      assert.ok(okAuth.ctx, `Expected valid request #${i + 1} to succeed`);
+    }
+
+    // Revoking immediately invalidates the active key
+    const revoked = await revokeUserApiKey({ userId: 'usr_buyer_1', userEmail: 'buyer1@example.com' }, cfEnv);
+    assert.equal(revoked.revokedCount, 1);
+    assert.equal(await verifyApiKeyByRaw(second.rawKey, cfEnv), null);
+    assert.equal(await getActiveApiKeyMeta('usr_buyer_1', 'buyer1@example.com'), null);
+  } finally {
+    apiKeyLookupCache.invalidate();
+    await purgeRegisteredCaches('all', cfEnv);
+    if (prevDb === undefined) delete cfEnv.DB;
+    else cfEnv.DB = prevDb;
+    if (prevProvider === undefined) delete cfEnv.DB_PROVIDER;
+    else cfEnv.DB_PROVIDER = prevProvider;
+    if (prevAdmins === undefined) delete cfEnv.ADMIN_EMAILS;
+    else cfEnv.ADMIN_EMAILS = prevAdmins;
+    memD1.sqlite.close();
+  }
+});
+
+test('MCP governance matches web RBAC, DataScope, and BLOCKED status enforcement', async () => {
+  const memD1 = createMemoryD1();
+  const prevDb = cfEnv.DB;
+  const prevProvider = cfEnv.DB_PROVIDER;
+  const prevAdmins = cfEnv.ADMIN_EMAILS;
+
+  cfEnv.DB = memD1;
+  cfEnv.DB_PROVIDER = 'd1';
+  cfEnv.ADMIN_EMAILS = 'root@example.com';
+
+  try {
+    await purgeRegisteredCaches('all', cfEnv);
+    await ensureSchema(memD1, true);
+
+    await upsertUserOnLogin({ id: 'u_buyer', email: 'buyer@example.com', name: 'Buyer One' });
+    await upsertUserOnLogin({ id: 'u_other', email: 'other@example.com', name: 'Buyer Two' });
+    await upsertUserOnLogin({ id: 'u_rep', email: 'rep@example.com', name: 'Sales Rep' });
+    await upsertUserOnLogin({ id: 'u_root', email: 'root@example.com', name: 'Root Admin' });
+    await upsertAdminMember({ email: 'rep@example.com', name: 'Sales Rep', role_code: 'sales_rep', status: 'ACTIVE' });
+
+    const buyerOrd = await createOrder({
+      orderNo: 'ORD-MCP-1',
+      userId: 'u_buyer',
+      buyerEmail: 'buyer@example.com',
+      companyName: 'Buyer Co',
+      items: [{ title: 'Silk Sock', sku: 'SK-1', quantity: 100 }],
+    });
+    const otherOrd = await createOrder({
+      orderNo: 'ORD-MCP-2',
+      userId: 'u_other',
+      buyerEmail: 'other@example.com',
+      companyName: 'Other Co',
+      items: [{ title: 'Wool Sock', sku: 'SK-2', quantity: 200 }],
+    });
+    await assignOrder(otherOrd.orderId, 'other-rep@example.com');
+
+    const buyerKey = await resetUserApiKey({ userId: 'u_buyer', userEmail: 'buyer@example.com' }, cfEnv);
+    const repKey = await resetUserApiKey({ userId: 'u_rep', userEmail: 'rep@example.com' }, cfEnv);
+    const rootKey = await resetUserApiKey({ userId: 'u_root', userEmail: 'root@example.com' }, cfEnv);
+
+    // 1. Missing key -> 401
+    const unauth = await authenticateMcpRequest(new Request('https://example.com/mcp', { method: 'POST' }), cfEnv);
+    assert.equal(unauth.errorResponse?.status, 401);
+
+    // 2. Ordinary buyer sees only buyer tools and cannot call admin tools or inspect other buyer's order
+    const buyerAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerKey.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.ok(buyerAuth.ctx);
+    const buyerToolsRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, buyerAuth.ctx, { cfEnv });
+    const buyerToolNames = (buyerToolsRes.body?.result?.tools || []).map((t: any) => t.name);
+    assert.ok(buyerToolNames.includes('search_products'));
+    assert.ok(buyerToolNames.includes('submit_quote'));
+    assert.equal(buyerToolNames.some((n: string) => n.startsWith('admin_')), false);
+
+    const buyerAdminDeny = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'admin_list_orders', arguments: {} } },
+      buyerAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(buyerAdminDeny.status, 403);
+    assert.equal(buyerAdminDeny.body?.error?.code, -32003);
+
+    const buyerCrossOrderDeny = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_my_order', arguments: { orderId: otherOrd.orderId } } },
+      buyerAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(buyerCrossOrderDeny.status, 403);
+
+    const buyerOwnOrderOk = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'get_my_order', arguments: { orderId: buyerOrd.orderId } } },
+      buyerAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(buyerOwnOrderOk.status, 200);
+
+    // 3. Blocking buyer on web immediately blocks their MCP key with 403
+    await updateUserAdminMeta('u_buyer', { status: 'BLOCKED' });
+    const blockedAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerKey.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.equal(blockedAuth.errorResponse?.status, 403);
+
+    // 4. Sales rep (SELF_AND_POOL) sees order tools, not WAF/logs tools, and cannot access orders assigned to another rep
+    const repAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { 'X-API-Key': repKey.rawKey },
+      }),
+      cfEnv
+    );
+    assert.ok(repAuth.ctx);
+    const repToolsRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 5, method: 'tools/list' }, repAuth.ctx, { cfEnv });
+    const repToolNames = (repToolsRes.body?.result?.tools || []).map((t: any) => t.name);
+    assert.ok(repToolNames.includes('admin_list_orders'));
+    assert.equal(repToolNames.includes('admin_waf_status'), false);
+
+    const repCrossOrderDeny = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 6, method: 'tools/call', params: { name: 'admin_get_order', arguments: { orderId: otherOrd.orderId } } },
+      repAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(repCrossOrderDeny.status, 403);
+
+    const repPoolOrderOk = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'admin_get_order', arguments: { orderId: buyerOrd.orderId } } },
+      repAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(repPoolOrderOk.status, 200);
+
+    // 5. Super admin sees all 16 tools and can inspect any order and WAF status
+    const rootAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rootKey.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.ok(rootAuth.ctx);
+    const rootToolsRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 8, method: 'tools/list' }, rootAuth.ctx, { cfEnv });
+    const rootToolNames = (rootToolsRes.body?.result?.tools || []).map((t: any) => t.name);
+    assert.equal(rootToolNames.length, 16);
+    assert.ok(rootToolNames.includes('admin_waf_status'));
+
+    const rootCrossOrderOk = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'admin_get_order', arguments: { orderId: otherOrd.orderId } } },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootCrossOrderOk.status, 200);
+
+    // Super admin key reset invalidates old key immediately
+    const rootKey2 = await resetUserApiKey({ userId: 'u_root', userEmail: 'root@example.com' }, cfEnv);
+    const rootOldAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rootKey.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.equal(rootOldAuth.errorResponse?.status, 401);
+    const rootNewAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${rootKey2.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.ok(rootNewAuth.ctx);
+  } finally {
+    invalidateUserStatusCache('u_buyer', 'buyer@example.com');
+    invalidateAdminRbacCache('rep@example.com', cfEnv).catch(() => {});
+    apiKeyLookupCache.invalidate();
+    await purgeRegisteredCaches('all', cfEnv);
+    if (prevDb === undefined) delete cfEnv.DB;
+    else cfEnv.DB = prevDb;
+    if (prevProvider === undefined) delete cfEnv.DB_PROVIDER;
+    else cfEnv.DB_PROVIDER = prevProvider;
+    if (prevAdmins === undefined) delete cfEnv.ADMIN_EMAILS;
+    else cfEnv.ADMIN_EMAILS = prevAdmins;
+    memD1.sqlite.close();
+  }
 });
 

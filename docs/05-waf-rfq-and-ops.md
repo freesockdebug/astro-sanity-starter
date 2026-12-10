@@ -38,7 +38,7 @@
   - 隐藏目录与凭据探测（dotfile / `.aws` / `.svn` / `.claude` / `.kube` 等，含 `%2f.` 编码）；
   - `cr_sensitive_ext_probes`（敏感后缀，含 `map|rdb|backup|old|rar|plist` 等 SourceMap 与备份后缀）；
   - `cr_cloud_build_configs`（云密钥 JSON 与构建/工程配置文件，如 `vercel.json`、`wrangler.json`、`Dockerfile`、`sftp-config.json`、`firebaseServiceAccountKey.json` 等）；
-  - `cr_debug_ops_probes`（框架/AI 调试与管理路径，如 `/livewire/update`、`/_profiler`、`/debug/vars`、`/mcp`、`/kubeconfig`、`/metrics` 等）；
+  - `cr_debug_ops_probes`（框架/AI 调试与管理路径，如 `/livewire/update`、`/_profiler`、`/debug/vars`、`/mcp`、`/kubeconfig`、`/metrics` 等；**注**：若启用本站 [src/pages/mcp.ts](file:///home/haisome/antigravityWork/gwenvenniWeb/src/pages/mcp.ts) Streamable HTTP 服务，需在后台 `/admin/waf` 将 `/mcp` 从本自定义规则中移除放行；源码 `src/utils/waf.ts` 已为携带 `gw_live_` API Key 的 `/mcp` 请求豁免非扫描器 Bot 误杀，但仍保留 `sys_bot_scanner`、IP 黑名单/自动封禁与限流）；
   - `cr_wp_query_probes`（WordPress / PHP Query 参数扫描：`?author=`、`?rest_route=`、`wpmudev-hub=`、`query_type_color=`、`wp2s_*=`）；
   - `cr_get_form_ssrf_probes`（优先级 `56`：拦截 `GET` 垃圾表单注入及 `169.254.169.254` SSRF 探测）与 `cr_fake_auth_probes`（优先级 `57`：拦截不存在的 `/register`、`/auth/login`、`/password/reset` 等探测）。
 
@@ -98,6 +98,7 @@
 | **日志表出现 `127.0.0.1` 或 `2a06:98c0:3600::103` 访问 `/`、`/products`？** | 看日志 `UA: Cloudflare-Edge-Warmup/1.0` | 后台执行缓存清理、保存配置或 CMS 同步后，`prewarmEdgeRoutes()` 在后台发起的 Worker 自预热请求，用于提前把最新 HTML 填满 L0 缓存，属正常机制。 |
 | **商品卡片图片只显示浅灰底色骨架，不加载图片？** | 检查 `<img>` 是否使用 `data-src` 且同步脚本是否误判 `img.complete` | 无 `src` 属性的 `<img data-src="...">` 在浏览器中 `img.complete` 恒为 `true`（`naturalWidth === 0`）。同步检查脚本必须判断 `img.complete && img.naturalWidth > 0 && !img.dataset.src`。 |
 | **管理后台切换左侧菜单后，页面内按钮点击无反应？** | 检查页面 `<script>` 事件绑定方式 | 后台使用 `appShellRouter.ts` 进行 PJAX 局部替换（不重新触发 `DOMContentLoaded`）。页面脚本必须监听 `document.addEventListener('shell:page-load', init)` 或使用 `document` 事件委托。 |
+| **MCP 客户端连接 `POST /mcp` 返回 `403`（`Blocked by Custom Rule: cr_debug_ops_probes`）？** | 检查响应体 `reason` 与 `/admin/waf` 自定义规则 | 历史线上自定义规则 `cr_debug_ops_probes` 默认拦截 `/mcp`。开放本站 MCP 服务前需在 `/admin/waf` 从该规则移除 `/mcp`；合法客户端还需在 `Authorization: Bearer gw_live_...` 或 `X-API-Key` 中携带已签发的 API Key。 |
 
 ### 4.3 长期代码重构备忘（源自 2026-11-13 代码评审）
 - 2026-11-13 审计与评审中的 P0/P1 缺陷（`settings.astro` 改 `<script>` 接入 `shell:page-load`、`logs.astro` 清理 `autoPollTimer`、`settings.ts` 接入 `sanitizeAdminSettings` 密钥掩码、以及 `adminDtos.ts` 共享类型）均已落地修复。

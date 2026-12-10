@@ -2000,6 +2000,12 @@ export class EdgeWafService {
       input.headers?.get('x-revalidate-secret')
     );
 
+    const rawAuthHeader = input.headers?.get('authorization') || '';
+    const bearerApiKey = /^Bearer\s+/i.test(rawAuthHeader) ? rawAuthHeader.replace(/^Bearer\s+/i, '').trim() : '';
+    const mcpCandidateKey = bearerApiKey || (input.headers?.get('x-api-key') || '').trim();
+    const hasMcpApiKey = /^gw_live_[A-Za-z0-9_-]{24,120}$/.test(mcpCandidateKey);
+    const isMcpEndpoint = rawPathname === '/mcp' || rawPathname.startsWith('/mcp/');
+
     const ctx = {
       rawPathname,
       pathname,
@@ -2033,6 +2039,7 @@ export class EdgeWafService {
       if (rule.category === 'bot') {
         if (!activeModes.has('bot_challenge')) continue;
         if (rawPathname === '/api/revalidate' && hasWebhookSecret) continue;
+        if (isMcpEndpoint && hasMcpApiKey && rule.id !== 'sys_bot_scanner') continue;
       }
 
       // Built-in ACL & Auto-Ban meta rules evaluated at their configured priority slot
