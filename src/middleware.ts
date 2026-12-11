@@ -514,7 +514,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
       throw err;
     }
     } finally {
-      runInBackground(profiler.cleanup());
+      runInBackground(profiler.cleanup(), false);
       const urlStatsEnabled = (context.locals as any)?.systemSettings?.enable_url_cache_stats ?? true;
       if (urlStatsEnabled && !EdgeWafService.isStaticAsset(pathname)) {
         recordUrlCacheStats(pathname, profiler.getCacheTiers());

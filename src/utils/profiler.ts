@@ -12,6 +12,7 @@ export class RequestProfiler {
   private activeSpans = new Map<string, number>();
   private cacheTiers = { l1: 0, l2: 0, l3: 0 };
   private cleanups: Array<() => Promise<void> | void> = [];
+  private backgroundTasks: Promise<any>[] = [];
   public readonly requestMemo = new Map<string, Promise<any>>();
   public readonly startTotal: number = typeof performance !== 'undefined' ? performance.now() : Date.now();
 
@@ -19,7 +20,20 @@ export class RequestProfiler {
     this.cleanups.push(fn);
   }
 
+  trackBackgroundTask(promise: Promise<any>): void {
+    this.backgroundTasks.push(promise);
+  }
+
   async cleanup(): Promise<void> {
+    const deadline = Date.now() + 5000;
+    while (this.backgroundTasks.length > 0 && Date.now() < deadline) {
+      const batch = this.backgroundTasks.splice(0, this.backgroundTasks.length);
+      const remainingMs = Math.max(50, deadline - Date.now());
+      await Promise.race([
+        Promise.allSettled(batch),
+        new Promise<void>((resolve) => setTimeout(resolve, remainingMs)),
+      ]);
+    }
     const fns = this.cleanups.splice(0, this.cleanups.length);
     for (const fn of fns) {
       try {

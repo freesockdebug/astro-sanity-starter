@@ -171,10 +171,10 @@ async function loadWafRuntimeFromDb(): Promise<TieredCacheFetchResult<WafRuntime
     const nowSql = formatUtcSqlTimestamp(Date.now());
     const [rules, ipAcl] = await Promise.all([
       db.query<WafDbRule>(
-        'SELECT id, category, name, is_system, is_enabled, priority, conditions_json, match_mode, action, rate_limit_json, strike_weight, expires_at, updated_by, updated_at FROM waf_rules ORDER BY priority ASC, id ASC'
+        'SELECT id, category, name, is_system, is_enabled, priority, conditions_json, match_mode, action, rate_limit_json, strike_weight, expires_at, updated_by, updated_at FROM waf_rules WHERE random() IS NOT NULL ORDER BY priority ASC, id ASC'
       ),
       db.query<WafDbIpAcl>(
-        'SELECT ip_cidr, list_type, reason, expires_at, created_by, created_at FROM waf_ip_acl WHERE expires_at IS NULL OR expires_at > ? ORDER BY created_at DESC',
+        'SELECT ip_cidr, list_type, reason, expires_at, created_by, created_at FROM waf_ip_acl WHERE (expires_at IS NULL OR expires_at > ?) AND random() IS NOT NULL ORDER BY created_at DESC',
         [nowSql]
       ),
     ]);

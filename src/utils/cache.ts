@@ -144,14 +144,17 @@ export async function purgeLegacyEpochKvKeys(customEnv?: any): Promise<number> {
   }
 }
 
-export function runInBackground(promise: Promise<any>) {
+export function runInBackground(promise: Promise<any>, trackInProfiler = true) {
+  const safePromise = promise.catch(() => { });
+  if (trackInProfiler) {
+    getActiveProfiler()?.trackBackgroundTask(safePromise);
+  }
   if (typeof cfWaitUntil === 'function') {
     try {
-      cfWaitUntil(promise);
+      cfWaitUntil(safePromise);
       return;
     } catch { }
   }
-  promise.catch(() => { });
 }
 
 export interface TieredCacheFetchResult<TRaw> {

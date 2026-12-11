@@ -141,7 +141,7 @@ async function loadSystemSettingsFromDb(customEnv?: any): Promise<TieredCacheFet
   try {
     dbRecords = await executeWithAutoSchema(async (db: DbClient) => {
       return db.query<{ key: string; value: string }>(
-        "SELECT key, value FROM system_settings WHERE key NOT LIKE 'table_pref:%'"
+        "SELECT key, value FROM system_settings WHERE key NOT LIKE 'table_pref:%' AND random() IS NOT NULL"
       );
     });
     d1QuerySucceeded = true;
