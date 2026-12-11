@@ -70,7 +70,7 @@ export const apiKeyLookupCache = createKeyedCache<ApiKeyRecord>(
     name: 'auth:api_keys',
     scope: 'users',
     kvPrefix: 'auth:apikey:v1',
-    ttlMs: 300_000,
+    ttlMs: 30_000,
     negativeTtlMs: 0,
     maxL1Entries: 1000,
   }

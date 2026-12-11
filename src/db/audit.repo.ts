@@ -2,6 +2,7 @@
 // Repository for Admin Operations Audit Logs
 import { executeWithAutoSchema } from './schema';
 import type { DbClient } from './client';
+import { runInBackground } from '../utils/cache';
 
 export type AuditTargetType =
   | 'ORDER'
@@ -165,13 +166,11 @@ export function recordAdminAudit(
       console.error('[AuditLog] Asynchronous insert failed:', err);
     });
 
-    const waitUntil =
-      requestOrContext?.locals?.runtime?.ctx?.waitUntil ||
-      requestOrContext?.runtime?.ctx?.waitUntil ||
-      requestOrContext?.ctx?.waitUntil;
-
-    if (typeof waitUntil === 'function') {
-      waitUntil.call(requestOrContext?.locals?.runtime?.ctx || requestOrContext?.ctx, logPromise);
+    const cfCtx = requestOrContext?.locals?.cfContext || requestOrContext?.ctx;
+    if (typeof cfCtx?.waitUntil === 'function') {
+      cfCtx.waitUntil(logPromise);
+    } else {
+      runInBackground(logPromise);
     }
   } catch (e) {
     console.error('[AuditLog] Failed to dispatch audit log:', e);

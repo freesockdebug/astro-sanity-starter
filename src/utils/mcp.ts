@@ -16,6 +16,7 @@ import {
   getSystemSettings,
   getUserById,
   getUserByIdOrEmail,
+  getWafRuntime,
   listAdminOrders,
   listAdminUsers,
   listErrorLogs,
@@ -451,6 +452,7 @@ const ALL_MCP_TOOLS: McpToolDefinition[] = [
       type: 'object',
       properties: {
         includeExpiredAcl: { type: 'boolean' },
+        forceRefresh: { type: 'boolean', description: 'Force refresh WAF rules and settings from primary DB (default true)' },
       },
       additionalProperties: false,
     },
@@ -1020,8 +1022,12 @@ async function executeMcpTool(
     }
 
     case 'admin_waf_status': {
+      const forceRefresh = args.forceRefresh !== false;
+      if (forceRefresh) {
+        await getWafRuntime(cfEnv, true).catch(() => null);
+      }
       const [settings, rules, ipAcl] = await Promise.all([
-        getSystemSettings(cfEnv).catch(() => null),
+        getSystemSettings(cfEnv, forceRefresh).catch(() => null),
         listWafRules(cfEnv),
         listWafIpAcl(cfEnv, Boolean(args.includeExpiredAcl)),
       ]);
