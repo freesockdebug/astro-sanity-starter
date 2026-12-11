@@ -324,7 +324,47 @@ test('MCP governance matches web RBAC, DataScope, and BLOCKED status enforcement
     );
     assert.equal(repPoolOrderOk.status, 200);
 
-    // 5. Super admin sees all 16 tools and can inspect any order and WAF status
+    // 5. Auditor (waf:read only) can read admin_waf_status, cannot see or execute admin_manage_waf
+    await upsertUserOnLogin({ id: 'u_auditor', email: 'auditor@example.com', name: 'Auditor' });
+    await upsertAdminMember({ email: 'auditor@example.com', name: 'Auditor', role_code: 'auditor', status: 'ACTIVE' });
+    const auditorKey = await resetUserApiKey({ userId: 'u_auditor', userEmail: 'auditor@example.com' }, cfEnv);
+    const auditorAuth = await authenticateMcpRequest(
+      new Request('https://example.com/mcp', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${auditorKey.rawKey}` },
+      }),
+      cfEnv
+    );
+    assert.ok(auditorAuth.ctx);
+    const auditorToolsRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 80, method: 'tools/list' }, auditorAuth.ctx, { cfEnv });
+    const auditorToolNames = (auditorToolsRes.body?.result?.tools || []).map((t: any) => t.name);
+    assert.ok(auditorToolNames.includes('admin_waf_status'));
+    assert.equal(auditorToolNames.includes('admin_manage_waf'), false);
+
+    const auditorReadWaf = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 81, method: 'tools/call', params: { name: 'admin_waf_status', arguments: {} } },
+      auditorAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(auditorReadWaf.status, 200);
+    const auditorReadPayload = JSON.parse(auditorReadWaf.body?.result?.content?.[0]?.text || '{}');
+    assert.ok(Array.isArray(auditorReadPayload.rules));
+    assert.ok(Array.isArray(auditorReadPayload.waf_active_modes));
+
+    const auditorWriteWafDeny = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 82,
+        method: 'tools/call',
+        params: { name: 'admin_manage_waf', arguments: { action: 'toggle_rule', ruleId: 'sys_probe_paths', is_enabled: false } },
+      },
+      auditorAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(auditorWriteWafDeny.status, 403);
+    assert.equal(auditorWriteWafDeny.body?.error?.code, -32003);
+
+    // 6. Super admin sees all 17 tools and can read/write WAF + inspect any order
     const rootAuth = await authenticateMcpRequest(
       new Request('https://example.com/mcp', {
         method: 'POST',
@@ -335,8 +375,95 @@ test('MCP governance matches web RBAC, DataScope, and BLOCKED status enforcement
     assert.ok(rootAuth.ctx);
     const rootToolsRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 8, method: 'tools/list' }, rootAuth.ctx, { cfEnv });
     const rootToolNames = (rootToolsRes.body?.result?.tools || []).map((t: any) => t.name);
-    assert.equal(rootToolNames.length, 16);
+    assert.equal(rootToolNames.length, 17);
     assert.ok(rootToolNames.includes('admin_waf_status'));
+    assert.ok(rootToolNames.includes('admin_manage_waf'));
+
+    const rootUpsertWaf = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 83,
+        method: 'tools/call',
+        params: {
+          name: 'admin_manage_waf',
+          arguments: {
+            action: 'upsert_rule',
+            rule: {
+              id: 'cr_test_mcp_waf',
+              name: 'Test MCP WAF Rule',
+              category: 'custom',
+              priority: 95,
+              match_mode: 'ALL',
+              action: 'log_only',
+              is_enabled: false,
+              conditions: [{ field: 'path', op: 'equals', value: '/__mcp_test_never_hit__' }],
+            },
+          },
+        },
+      },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootUpsertWaf.status, 200);
+    const rootToggleWaf = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 84,
+        method: 'tools/call',
+        params: { name: 'admin_manage_waf', arguments: { action: 'toggle_rule', ruleId: 'cr_test_mcp_waf', is_enabled: true } },
+      },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootToggleWaf.status, 200);
+
+    const rootReadAfterToggle = await handleMcpJsonRpc(
+      { jsonrpc: '2.0', id: 85, method: 'tools/call', params: { name: 'admin_waf_status', arguments: {} } },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    const wafStateAfter = JSON.parse(rootReadAfterToggle.body?.result?.content?.[0]?.text || '{}');
+    const createdRule = (wafStateAfter.rules || []).find((r: any) => r.id === 'cr_test_mcp_waf');
+    assert.equal(createdRule?.is_enabled, 1);
+
+    const rootBlockIp = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 86,
+        method: 'tools/call',
+        params: {
+          name: 'admin_manage_waf',
+          arguments: { action: 'block_ip_acl', ipAcl: { ip_cidr: '198.51.100.200', list_type: 'BLACKLIST', reason: 'MCP test' } },
+        },
+      },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootBlockIp.status, 200);
+
+    const rootUnblockIp = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 87,
+        method: 'tools/call',
+        params: { name: 'admin_manage_waf', arguments: { action: 'unblock_ip_acl', ip: '198.51.100.200' } },
+      },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootUnblockIp.status, 200);
+
+    const rootDeleteWaf = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 88,
+        method: 'tools/call',
+        params: { name: 'admin_manage_waf', arguments: { action: 'delete_rule', ruleId: 'cr_test_mcp_waf' } },
+      },
+      rootAuth.ctx,
+      { cfEnv }
+    );
+    assert.equal(rootDeleteWaf.status, 200);
 
     const rootCrossOrderOk = await handleMcpJsonRpc(
       { jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'admin_get_order', arguments: { orderId: otherOrd.orderId } } },

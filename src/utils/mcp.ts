@@ -1,9 +1,12 @@
 // src/utils/mcp.ts
 // Stateless Streamable HTTP MCP Engine with Unified Web RBAC, DataScope & Account Governance
 import {
+  VALID_WAF_MODES,
   assignOrder,
   assignUser,
   createOrder,
+  deleteWafIpAcl,
+  deleteWafRule,
   generateOrderNo,
   getDashboardStats,
   getOrdersByUserId,
@@ -19,9 +22,13 @@ import {
   listWafIpAcl,
   listWafRules,
   recordAdminAudit,
+  toggleWafRule,
   touchApiKeyLastUsed,
   updateOrderStatus,
+  updateSystemSettings,
   updateUserAdminMeta,
+  upsertWafIpAcl,
+  upsertWafRule,
   verifyApiKeyByRaw,
   type ApiKeyRecord,
   type CustomerTier,
@@ -29,6 +36,7 @@ import {
   type OrderStatus,
   type UserRecord,
   type UserStatus,
+  type WafRuleMode,
 } from '../db';
 import { getMergedAdminEmails, getRuntimeEnv, type AuthUser } from './auth';
 import { jsonNoCache, NO_CACHE_HEADERS } from './authGuards';
@@ -38,6 +46,7 @@ import { canAccessRecordByDataScope, hasPermission, resolveAdminContext, type Ad
 import { dispatchRfqNotifications } from './rfqNotify';
 import { SecurityService } from './security';
 import { getTrackingUrl } from './shipping';
+import { EdgeWafService, mergeActiveTimedBans, normalizeWafRuleConfig } from './waf';
 import { DEFAULT_BRAND_TITLE } from '../data/defaults';
 import { fetchData as fetchSiteConfig } from '../data/siteConfig';
 import { ProductService, findProductByIdentifier, getProductCanonicalKey, resolveProductMoq } from '../data/products';
@@ -435,7 +444,7 @@ const ALL_MCP_TOOLS: McpToolDefinition[] = [
   },
   {
     name: 'admin_waf_status',
-    description: 'Read compiled Edge WAF rules and active IP ACL entries (requires waf:read).',
+    description: 'Read Edge WAF active modes, rule config, compiled rules, IP ACL entries, and active bans (requires waf:read).',
     requiresAdmin: true,
     requiredPermission: 'waf:read',
     inputSchema: {
@@ -443,6 +452,39 @@ const ALL_MCP_TOOLS: McpToolDefinition[] = [
       properties: {
         includeExpiredAcl: { type: 'boolean' },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'admin_manage_waf',
+    description: 'Configure Edge WAF rules, IP ACLs, or active modes (requires waf:manage). Actions: upsert_rule, toggle_rule, delete_rule, block_ip_acl, unblock_ip_acl, unban_ip, save_modes.',
+    requiresAdmin: true,
+    requiredPermission: 'waf:manage',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['upsert_rule', 'toggle_rule', 'delete_rule', 'block_ip_acl', 'unblock_ip_acl', 'unban_ip', 'save_modes'],
+        },
+        ruleId: { type: 'string', description: 'Rule ID for toggle_rule or delete_rule' },
+        is_enabled: { type: 'boolean', description: 'Target enabled state for toggle_rule' },
+        rule: {
+          type: 'object',
+          description: 'Rule payload for upsert_rule (id, name, category, priority, match_mode, action, conditions, is_enabled, strike_weight, expires_at)',
+        },
+        ip: { type: 'string', description: 'IP or CIDR for unblock_ip_acl or unban_ip' },
+        ipAcl: {
+          type: 'object',
+          description: 'IP ACL payload for block_ip_acl (ip_cidr, list_type, reason, ttlMinutes)',
+        },
+        waf_active_modes: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Active WAF modes for save_modes (block_malicious_ips, strict_rate_limiting, bot_challenge)',
+        },
+      },
+      required: ['action'],
       additionalProperties: false,
     },
   },
@@ -978,11 +1020,169 @@ async function executeMcpTool(
     }
 
     case 'admin_waf_status': {
-      const [rules, ipAcl] = await Promise.all([
+      const [settings, rules, ipAcl] = await Promise.all([
+        getSystemSettings(cfEnv).catch(() => null),
         listWafRules(cfEnv),
         listWafIpAcl(cfEnv, Boolean(args.includeExpiredAcl)),
       ]);
-      return mcpTextResult({ rulesCount: rules.length, rules, ipAclCount: ipAcl.length, ipAcl });
+      const activeBans = mergeActiveTimedBans(ipAcl);
+      return mcpTextResult({
+        waf_active_modes: settings?.waf_active_modes || [],
+        waf_rule_config: normalizeWafRuleConfig(settings?.waf_rule_config),
+        rulesCount: rules.length,
+        rules,
+        ipAclCount: ipAcl.length,
+        ipAcl,
+        activeBans,
+      });
+    }
+
+    case 'admin_manage_waf': {
+      const action = typeof args.action === 'string' ? args.action.trim() : '';
+      if (!action) throw new McpToolError(-32602, 'action is required.');
+
+      if (action === 'upsert_rule') {
+        const r = args.rule && typeof args.rule === 'object' ? args.rule : null;
+        if (!r) throw new McpToolError(-32602, 'rule object is required for upsert_rule.');
+        const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : `cr_${Date.now()}`;
+        const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : id;
+        const saveRes = await upsertWafRule(
+          {
+            id,
+            category: r.category,
+            name,
+            is_system: r.is_system ? 1 : 0,
+            is_enabled: r.is_enabled === 0 || r.is_enabled === false ? 0 : 1,
+            priority: r.priority,
+            conditions_json: typeof r.conditions_json === 'string' ? r.conditions_json : JSON.stringify(r.conditions || []),
+            match_mode: r.match_mode,
+            action: r.action,
+            rate_limit_json: typeof r.rate_limit_json === 'string' ? r.rate_limit_json : JSON.stringify(r.rate_limit || {}),
+            strike_weight: r.strike_weight,
+            expires_at: r.expires_at ?? null,
+          },
+          authCtx.user.email,
+          cfEnv
+        );
+        if (!saveRes.success) {
+          return mcpTextResult({ error: saveRes.error || 'Failed to save WAF rule.' }, true);
+        }
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UPDATE_WAF_RULES',
+          targetType: 'SETTINGS',
+          targetId: id,
+          after: { action: 'upsert_rule', id, name },
+          cfEnv,
+        });
+        const rules = await listWafRules(cfEnv);
+        return mcpTextResult({ success: true, action, ruleId: id, rulesCount: rules.length });
+      }
+
+      if (action === 'toggle_rule') {
+        const ruleId = typeof args.ruleId === 'string' ? args.ruleId.trim() : '';
+        if (!ruleId) throw new McpToolError(-32602, 'ruleId is required for toggle_rule.');
+        const isEnabled = args.is_enabled !== false;
+        const res = await toggleWafRule(ruleId, isEnabled, authCtx.user.email, cfEnv);
+        if (!res.success) return mcpTextResult({ error: res.error || 'Failed to toggle rule.' }, true);
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UPDATE_WAF_RULES',
+          targetType: 'SETTINGS',
+          targetId: ruleId,
+          after: { action: 'toggle_rule', is_enabled: isEnabled },
+          cfEnv,
+        });
+        return mcpTextResult({ success: true, action, ruleId, is_enabled: isEnabled });
+      }
+
+      if (action === 'delete_rule') {
+        const ruleId = typeof args.ruleId === 'string' ? args.ruleId.trim() : '';
+        if (!ruleId) throw new McpToolError(-32602, 'ruleId is required for delete_rule.');
+        const res = await deleteWafRule(ruleId, cfEnv);
+        if (!res.success) return mcpTextResult({ error: res.error || 'Failed to delete rule.' }, true);
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UPDATE_WAF_RULES',
+          targetType: 'SETTINGS',
+          targetId: ruleId,
+          after: { action: 'delete_rule', deleted: true },
+          cfEnv,
+        });
+        return mcpTextResult({ success: true, action, ruleId });
+      }
+
+      if (action === 'block_ip_acl') {
+        const acl = args.ipAcl && typeof args.ipAcl === 'object' ? args.ipAcl : null;
+        const ipCidr = typeof acl?.ip_cidr === 'string' ? acl.ip_cidr.trim() : '';
+        if (!ipCidr) throw new McpToolError(-32602, 'ipAcl.ip_cidr is required for block_ip_acl.');
+        const listType = acl.list_type === 'WHITELIST' ? 'WHITELIST' : acl.list_type === 'AUTO_BAN' ? 'AUTO_BAN' : 'BLACKLIST';
+        const res = await upsertWafIpAcl(
+          {
+            ip_cidr: ipCidr,
+            list_type: listType,
+            reason: typeof acl.reason === 'string' ? acl.reason : '',
+            ttlMinutes: acl.ttlMinutes ? Number(acl.ttlMinutes) : null,
+          },
+          authCtx.user.email,
+          cfEnv
+        );
+        if (!res.success) return mcpTextResult({ error: res.error || 'Failed to update IP ACL.' }, true);
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UPDATE_WAF_RULES',
+          targetType: 'SETTINGS',
+          targetId: ipCidr,
+          after: { action: 'block_ip_acl', ip_cidr: ipCidr, list_type: listType },
+          cfEnv,
+        });
+        const ipAcl = await listWafIpAcl(cfEnv);
+        return mcpTextResult({ success: true, action, ip_cidr: ipCidr, list_type: listType, ipAclCount: ipAcl.length });
+      }
+
+      if (action === 'unblock_ip_acl' || action === 'unban_ip') {
+        const ipCidr = typeof args.ip === 'string' ? args.ip.trim().toLowerCase() : '';
+        if (!ipCidr) throw new McpToolError(-32602, `ip is required for ${action}.`);
+        EdgeWafService.unbanIp(ipCidr);
+        await deleteWafIpAcl(ipCidr, cfEnv);
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UNBAN_WAF_IP',
+          targetType: 'SETTINGS',
+          targetId: ipCidr,
+          after: { action, ip: ipCidr },
+          cfEnv,
+        });
+        const ipAcl = await listWafIpAcl(cfEnv);
+        return mcpTextResult({ success: true, action, ip: ipCidr, ipAclCount: ipAcl.length });
+      }
+
+      if (action === 'save_modes') {
+        if (!Array.isArray(args.waf_active_modes)) {
+          throw new McpToolError(-32602, 'waf_active_modes array is required for save_modes.');
+        }
+        const validSet = new Set<string>(VALID_WAF_MODES);
+        const invalid = args.waf_active_modes.filter((m: unknown) => typeof m !== 'string' || !validSet.has(m));
+        if (invalid.length > 0) {
+          throw new McpToolError(-32602, `Invalid WAF mode(s): ${invalid.join(', ')}`);
+        }
+        const normalizedModes = Array.from(new Set(args.waf_active_modes as WafRuleMode[]));
+        const currentSettings = await getSystemSettings(cfEnv);
+        const res = await updateSystemSettings({ waf_active_modes: normalizedModes }, authCtx.user.email, cfEnv);
+        if (!res.success) return mcpTextResult({ error: res.error || 'Failed to save WAF modes.' }, true);
+        recordAdminAudit(options.requestContext, {
+          adminEmail: authCtx.user.email,
+          action: 'UPDATE_WAF_RULES',
+          targetType: 'SETTINGS',
+          targetId: 'edge_waf_modes',
+          before: { waf_active_modes: currentSettings.waf_active_modes },
+          after: { waf_active_modes: normalizedModes },
+          cfEnv,
+        });
+        return mcpTextResult({ success: true, action, waf_active_modes: normalizedModes });
+      }
+
+      throw new McpToolError(-32602, `Unsupported WAF action: ${action}`);
     }
 
     case 'admin_purge_cache': {
