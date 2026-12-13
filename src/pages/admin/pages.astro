@@ -245,6 +245,7 @@ const pageTitle = 'Pages & Modular Visual Builder';
 
 <script>
   import { DEFAULT_BRAND_TITLE } from '@data/defaults';
+  import { clientCache } from '@utils/clientCache';
   import {
     escapeHtml,
     getLocaleVal,
@@ -362,9 +363,12 @@ const pageTitle = 'Pages & Modular Visual Builder';
     // Load Catalog Products for Product Showcase Section
     async function loadCatalogProducts() {
       try {
-        const res = await fetch('/api/admin/cms/products');
-        const data = await res.json();
-        if (res.ok && data.success) {
+        const data: any = await clientCache.fetchWithCache(
+          'admin:cms:products',
+          '/api/admin/cms/products',
+          { mode: 'versioned', scope: 'products', ttlMs: 5 * 60 * 1000 }
+        );
+        if (data?.success) {
           catalogProducts = data.products || [];
         }
       } catch (e) {
@@ -373,11 +377,17 @@ const pageTitle = 'Pages & Modular Visual Builder';
     }
 
     // Load Site Pages
-    async function loadPages() {
+    async function loadPages(forceFresh = false) {
       try {
-        const res = await fetch('/api/admin/cms/pages');
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to fetch pages');
+        if (forceFresh) {
+          await clientCache.del('admin:cms:pages:list');
+        }
+        const data: any = await clientCache.fetchWithCache(
+          'admin:cms:pages:list',
+          '/api/admin/cms/pages',
+          { mode: 'versioned', scope: 'pages', ttlMs: 5 * 60 * 1000 }
+        );
+        if (!data?.success) throw new Error(data?.error || 'Failed to fetch pages');
 
         currentPages = data.pages || [];
         const badge = document.getElementById('pages-count-badge');
@@ -428,13 +438,21 @@ const pageTitle = 'Pages & Modular Visual Builder';
       });
     }
 
-    async function selectPage(id: string) {
+    async function selectPage(id: string, forceFresh = false) {
+      if (!forceFresh && activePageDoc?._id === id) return;
       try {
-        const res = await fetch(`/api/admin/cms/pages?id=${encodeURIComponent(id)}`);
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to load page');
+        const cacheKey = `admin:cms:page:${id}`;
+        if (forceFresh) {
+          await clientCache.del(cacheKey);
+        }
+        const data: any = await clientCache.fetchWithCache(
+          cacheKey,
+          `/api/admin/cms/pages?id=${encodeURIComponent(id)}`,
+          { mode: 'versioned', scope: 'pages', ttlMs: 5 * 60 * 1000 }
+        );
+        if (!data?.success) throw new Error(data?.error || 'Failed to load page');
 
-        activePageDoc = data.page;
+        activePageDoc = JSON.parse(JSON.stringify(data.page));
         if (!activePageDoc.sections) activePageDoc.sections = [];
 
         // Ensure every section has a unique _key for stable collapse and drag state
@@ -1275,7 +1293,8 @@ const pageTitle = 'Pages & Modular Visual Builder';
         if (!res.ok || !data.success) throw new Error(data.error || 'Failed to save page');
 
         (window as any).__showToast?.('Page saved & published successfully!', 'success');
-        loadPages();
+        await clientCache.invalidatePrefix('admin:cms:page');
+        loadPages(true);
       } catch (e: any) {
         (window as any).__showToast?.(e.message, 'error');
       }

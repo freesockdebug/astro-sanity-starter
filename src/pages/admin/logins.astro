@@ -267,12 +267,16 @@ const METRIC_CAPSULES: [string, string, string, string][] = [
       renderTable(filtered);
     }
 
-    async function loadLogins() {
+    async function loadLogins(forceFresh = false) {
       const skeleton = $id('logins-skeleton');
       const content = $id('logins-content');
       try {
+        if (forceFresh) {
+          await clientCache.del('admin:logins:150');
+        }
         await clientCache.fetchWithCache('admin:logins:150', '/api/admin/logins?limit=150', {
           mode: 'swr',
+          freshMs: forceFresh ? 0 : 20_000,
           onData: (data: any) => {
             allLogins = data.logins || [];
             skeleton?.classList.add('hidden');
@@ -284,7 +288,7 @@ const METRIC_CAPSULES: [string, string, string, string][] = [
         if (content) {
           content.innerHTML = `<div class="py-16 text-center text-xs text-rose-600">Failed to load login audit logs (${escapeHtml(err?.message || '')}). <button type="button" id="retry-logins-btn" class="underline ml-1 cursor-pointer">Retry</button></div>`;
           content.classList.remove('hidden');
-          $id('retry-logins-btn')?.addEventListener('click', loadLogins);
+          $id('retry-logins-btn')?.addEventListener('click', () => loadLogins(true));
         }
       }
     }
@@ -299,7 +303,7 @@ const METRIC_CAPSULES: [string, string, string, string][] = [
         syncUrlParams({ search: currentSearch, timeWindow: currentTimeWindow }, { timeWindow: 'ALL' }, false);
         filterAndRender();
       },
-      onRefresh: loadLogins,
+      onRefresh: () => loadLogins(true),
     });
 
     const timeSelect = $id<HTMLSelectElement>('logins-timewindow-select');

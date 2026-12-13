@@ -3,7 +3,7 @@ import { defineMiddleware } from 'astro:middleware';
 import { env as cfEnv } from 'cloudflare:workers';
 import { SiteConfigService } from '@data/siteConfig';
 import { NON_DEFAULT_LOCALES } from '@i18n';
-import { getRouteRevisions, resolvePathRevision, preloadEdgeIsolate } from './utils/cmsSync';
+import { getRouteRevisions, resolvePathRevision, preloadEdgeIsolate, getLocalCacheScopes } from './utils/cmsSync';
 import { SESSION_COOKIE_NAME, checkIsAdmin, getCookieValue, getRuntimeEnv, verifySessionToken } from './utils/auth';
 import { resolveAdminContext } from './utils/rbac';
 import { SecurityService } from './utils/security';
@@ -329,14 +329,22 @@ export const onRequest = defineMiddleware(async (context, next) => {
       const currentIsolateId = getIsolateId();
 
       // Inject Server-Timing, X-Response-Time & Preload Diagnostic headers
-      response = safeSetHeaders(response, {
+      const diagnosticHeaders: Record<string, string> = {
         'X-Request-Id': rayId,
         'X-Response-Time': `${latencyMs}ms`,
         'X-Preload-Status': preloadStatusHeader,
         'X-Edge-Node': colo ? `${colo}:${currentIsolateId}` : currentIsolateId,
         'X-Perf-Spans': perfSpansHeader,
         'Server-Timing': profiler.toServerTimingHeader(latencyMs),
-      });
+      };
+      if (pathname.startsWith('/admin') || pathname.startsWith('/api/admin')) {
+        const localScopes = getLocalCacheScopes();
+        const scopesObj = Object.keys(localScopes).length > 0
+          ? localScopes
+          : ((context.locals as any)?.routeRevisions?.scopes || {});
+        diagnosticHeaders['X-Cache-Scopes'] = JSON.stringify(scopesObj);
+      }
+      response = safeSetHeaders(response, diagnosticHeaders);
 
       // Shell Request Cache Isolation & Vary Guard (Item 5: HTMX/PJAX Vary: X-Shell-Request + no-store)
       if (request.headers.get('x-shell-request') === '1') {

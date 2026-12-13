@@ -12,6 +12,7 @@
  * - Dual-track script reactivation (Vite ES modules + inline scripts)
  */
 import { DEFAULT_SITE_URL } from '@data/defaults';
+import { clientCache } from './clientCache';
 
 export interface AppShellOptions {
   scope: 'admin' | 'buyer';
@@ -24,7 +25,7 @@ declare global {
   }
 }
 
-const PREFETCH_TTL_MS = 20_000; // 20s: 0 requests within 20s; silent SWR version check after 20s
+const PREFETCH_TTL_MS = 60_000; // 60s: 0 requests within 60s; silent SWR version check after 60s
 const PREFETCH_MAX_ENTRIES = 10;
 const prefetchCache = new Map<string, { html: string; timestamp: number }>();
 
@@ -559,6 +560,14 @@ export function initAppShellRouter(options: AppShellOptions): void {
 
     const req = args[0];
     const init = args[1];
+    const reqUrl =
+      typeof req === 'string'
+        ? req
+        : req instanceof URL
+          ? req.href
+          : typeof req === 'object' && req && 'url' in req && typeof req.url === 'string'
+            ? req.url
+            : '';
     let method = 'GET';
     if (init?.method) {
       method = init.method.toUpperCase();
@@ -566,14 +575,28 @@ export function initAppShellRouter(options: AppShellOptions): void {
       method = req.method.toUpperCase();
     }
 
+    const withScopeSync = (p: Promise<Response>) =>
+      attachBtnFeedback(p).then((res) => {
+        try {
+          clientCache.syncScopesFromHeaders(res.headers);
+        } catch {}
+        return res;
+      });
+
     if (method !== 'GET' && method !== 'HEAD') {
-      abortOtherInFlightRequests();
-      prefetchCache.clear();
-      snapshotCache.clear();
-      return attachBtnFeedback(origFetch.apply(this, args));
+      const isNonInvalidatingWrite =
+        reqUrl.includes('/api/admin/table-settings') ||
+        reqUrl.includes('/api/telemetry') ||
+        reqUrl.includes('/api/client-error');
+      if (!isNonInvalidatingWrite) {
+        abortOtherInFlightRequests();
+        prefetchCache.clear();
+        snapshotCache.clear();
+      }
+      return withScopeSync(origFetch.apply(this, args));
     }
 
-    return attachBtnFeedback(origFetch.apply(this, args));
+    return withScopeSync(origFetch.apply(this, args));
   };
 
   // Instant.page: pointerdown / touchstart instant prefetch with Save-Data & 2G guard

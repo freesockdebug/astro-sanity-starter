@@ -29,6 +29,7 @@ export interface UseTableSettingsOptions {
   tableKey: string;
   defaultColumns: ColumnConfig[];
   defaultDensity?: 'compact' | 'cozy';
+  cloudCooldownMs?: number;
   tableEl?: HTMLElement | null;
   headerRowEl?: HTMLElement | null;
   controllerBtnEl?: HTMLElement | null;
@@ -90,11 +91,49 @@ export function mergeSavedColumns(
   return [...unpinned, ...pinned];
 }
 
+const CLOUD_HYDRATE_COOLDOWN_MS = 30 * 60 * 1000;
+const SYNC_TS_PREFIX = 'admin_table_sync_ts:';
+const lastCloudHydratedAt = new Map<string, number>();
+const trackedSyncKeys = new Set<string>(['orders', 'users', 'logs', 'logins']);
+
+type CloudHydrateResult = { ok: false } | { ok: true; settings: TableSettingsPayload | null };
+const inFlightCloudHydrates = new Map<string, Promise<CloudHydrateResult>>();
+
+function getLastCloudHydratedAt(tableKey: string): number {
+  const mem = lastCloudHydratedAt.get(tableKey) || 0;
+  try {
+    const stored = Number(localStorage.getItem(`${SYNC_TS_PREFIX}${tableKey}`) || '0');
+    if (Number.isFinite(stored) && stored > mem) {
+      lastCloudHydratedAt.set(tableKey, stored);
+      return stored;
+    }
+  } catch {}
+  return mem;
+}
+
+function markCloudHydrated(tableKey: string, ts = Date.now()): void {
+  lastCloudHydratedAt.set(tableKey, ts);
+  trackedSyncKeys.add(tableKey);
+  try {
+    localStorage.setItem(`${SYNC_TS_PREFIX}${tableKey}`, String(ts));
+  } catch {}
+}
+
+export function clearTableSettingsHydrationCache(): void {
+  lastCloudHydratedAt.clear();
+  inFlightCloudHydrates.clear();
+  try {
+    for (const k of trackedSyncKeys) {
+      localStorage.removeItem(`${SYNC_TS_PREFIX}${k}`);
+    }
+  } catch {}
+}
+
 /**
  * Initializes table settings with debounced multi-tier persistence and cross-device hydration.
  */
 export function useTableSettings(options: UseTableSettingsOptions): TableSettingsController {
-  const { tableKey, defaultColumns } = options;
+  const { tableKey, defaultColumns, cloudCooldownMs = CLOUD_HYDRATE_COOLDOWN_MS } = options;
   const storageKey = `admin_table_settings:${tableKey}`;
   const densityStorageKey = `admin_density:${tableKey}`;
 
@@ -170,6 +209,7 @@ export function useTableSettings(options: UseTableSettingsOptions): TableSetting
           body: JSON.stringify({ tableKey, settings: payload }),
         });
         if (res.ok) {
+          markCloudHydrated(tableKey);
           updateSyncBadge('synced');
         } else {
           updateSyncBadge('offline');
@@ -477,7 +517,10 @@ export function useTableSettings(options: UseTableSettingsOptions): TableSetting
     updateSyncBadge('syncing');
 
     try {
-      await fetch(`/api/admin/table-settings?tableKey=${tableKey}`, { method: 'DELETE' });
+      const res = await fetch(`/api/admin/table-settings?tableKey=${tableKey}`, { method: 'DELETE' });
+      if (res.ok) {
+        markCloudHydrated(tableKey);
+      }
       updateSyncBadge('synced');
     } catch {
       updateSyncBadge('offline');
@@ -492,18 +535,36 @@ export function useTableSettings(options: UseTableSettingsOptions): TableSetting
 
   // Background Cloud Hydration (pull cross-device preferences)
   (async function hydrateFromCloud() {
+    const lastAt = getLastCloudHydratedAt(tableKey);
+    if (cloudCooldownMs > 0 && lastAt > 0 && Date.now() - lastAt < cloudCooldownMs) {
+      updateSyncBadge('synced');
+      return;
+    }
     try {
-      const res = await fetch(`/api/admin/table-settings?tableKey=${tableKey}`, {
-        headers: { 'Cache-Control': 'no-cache' },
-      });
-      if (!res.ok) return;
-      const data = (await res.json()) as { success?: boolean; settings?: TableSettingsPayload } | null;
-      if (!data?.success || !data?.settings) {
+      let pending = inFlightCloudHydrates.get(tableKey);
+      if (!pending) {
+        pending = (async (): Promise<CloudHydrateResult> => {
+          const res = await fetch(`/api/admin/table-settings?tableKey=${tableKey}`, {
+            headers: { 'Cache-Control': 'no-cache' },
+          });
+          if (!res.ok) return { ok: false };
+          markCloudHydrated(tableKey);
+          const data = (await res.json()) as { success?: boolean; settings?: TableSettingsPayload } | null;
+          return { ok: true, settings: data?.success && data?.settings ? data.settings : null };
+        })().finally(() => {
+          inFlightCloudHydrates.delete(tableKey);
+        });
+        inFlightCloudHydrates.set(tableKey, pending);
+      }
+
+      const result = await pending;
+      if (!result.ok) return;
+      if (!result.settings) {
         updateSyncBadge('synced');
         return;
       }
 
-      const cloudSettings: TableSettingsPayload = data.settings;
+      const cloudSettings: TableSettingsPayload = result.settings;
       if (cloudSettings.updatedAt && cloudSettings.updatedAt > localUpdatedAt) {
         columnsState = mergeSavedColumns(defaultColumns, cloudSettings.columns);
         if (cloudSettings.density === 'compact' || cloudSettings.density === 'cozy') {

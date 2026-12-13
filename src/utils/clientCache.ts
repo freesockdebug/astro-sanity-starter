@@ -5,20 +5,60 @@ interface CacheEnvelope<T = any> {
   data: T;
   cachedAt: number;
   ttlMs?: number;
+  scope?: string;
+  scopeRev?: number;
 }
 
 export interface FetchWithCacheOptions<T = any> {
-  mode: 'ttl' | 'swr';
+  mode: 'ttl' | 'swr' | 'versioned';
   ttlMs?: number;
+  freshMs?: number;
+  scope?: string;
   init?: RequestInit;
   onData?: (data: T, isFromCache: boolean) => void;
 }
 
 const DB_NAME = 'b2b_client_cache_v1';
 const STORE_NAME = 'keyval';
+const LAST_CACHE_USER_STORAGE_KEY = 'b2b_client_cache_user';
+const DEFAULT_VERSIONED_TTL_MS = 5 * 60 * 1000;
 let dbInstance: IDBDatabase | null = null;
 const memoryFallback = new Map<string, CacheEnvelope>();
 const inFlightNetwork = new Map<string, Promise<any>>();
+const knownScopes = new Map<string, number>();
+
+function applyScopeUpdates(
+  scopes: Record<string, unknown> | null | undefined,
+  broadcast = false
+): Record<string, number> {
+  if (!scopes || typeof scopes !== 'object') return {};
+  const updated: Record<string, number> = {};
+  for (const [scope, rawVal] of Object.entries(scopes)) {
+    const num = Number(rawVal);
+    if (!scope || !Number.isFinite(num) || num <= 0) continue;
+    const prev = knownScopes.get(scope) || 0;
+    if (num > prev) {
+      knownScopes.set(scope, num);
+      updated[scope] = num;
+    }
+  }
+  if (broadcast && Object.keys(updated).length > 0) {
+    try {
+      cacheSyncChannel?.postMessage({ type: 'SCOPES', scopes: updated });
+    } catch {}
+  }
+  return updated;
+}
+
+function syncScopesFromResponseHeaders(headers: Headers | null | undefined): void {
+  if (!headers) return;
+  const raw = headers.get('x-cache-scopes');
+  if (!raw) return;
+  try {
+    const parsed = JSON.parse(raw);
+    applyScopeUpdates(parsed, true);
+  } catch {}
+}
 
 // Cross-tab broadcast synchronization (TanStack Query pattern)
 const cacheSyncChannel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('b2b_cache_sync') : null;
@@ -28,7 +68,7 @@ if (cacheSyncChannel) {
   } catch {}
   cacheSyncChannel.onmessage = (event) => {
     try {
-      const { type, prefix, key } = event.data || {};
+      const { type, prefix, key, scopes } = event.data || {};
       if (type === 'DEL' && key) {
         memoryFallback.delete(key);
         inFlightNetwork.delete(key);
@@ -42,6 +82,8 @@ if (cacheSyncChannel) {
       } else if (type === 'CLEAR') {
         memoryFallback.clear();
         inFlightNetwork.clear();
+      } else if (type === 'SCOPES' && scopes) {
+        applyScopeUpdates(scopes, false);
       }
     } catch {}
   };
@@ -56,6 +98,7 @@ async function doFetch<T>(url: string, init?: RequestInit): Promise<T> {
     ...init,
     signal: init?.signal || timeoutSignal,
   });
+  syncScopesFromResponseHeaders(res.headers);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as T;
 }
@@ -130,11 +173,17 @@ async function getEnvelope<T = any>(key: string): Promise<CacheEnvelope<T> | nul
   });
 }
 
-async function setEnvelope<T = any>(key: string, data: T, ttlMs?: number): Promise<void> {
+async function setEnvelope<T = any>(
+  key: string,
+  data: T,
+  ttlMs?: number,
+  meta?: { scope?: string; scopeRev?: number }
+): Promise<void> {
   const envelope: CacheEnvelope<T> = {
     data,
     cachedAt: Date.now(),
     ttlMs,
+    ...(meta?.scope ? { scope: meta.scope, scopeRev: meta.scopeRev ?? 0 } : {}),
   };
 
   const db = await getIDB();
@@ -264,16 +313,65 @@ export const clientCache = {
   },
 
   /**
-   * Dual-Strategy Unified Fetch:
+   * Synchronize known server KV cache scope timestamps (monotonic max).
+   */
+  syncScopes(scopes: Record<string, unknown> | null | undefined, broadcast = false): void {
+    applyScopeUpdates(scopes, broadcast);
+  },
+
+  /**
+   * Extract and synchronize X-Cache-Scopes header from a fetch Response.
+   */
+  syncScopesFromHeaders(headers: Headers | null | undefined): void {
+    syncScopesFromResponseHeaders(headers);
+  },
+
+  /**
+   * Returns the latest known KV revision timestamp for a given scope.
+   */
+  getScopeRev(scope: string): number {
+    return knownScopes.get(scope) || 0;
+  },
+
+  /**
+   * Clears cached entries if the authenticated user changes in the same browser.
+   */
+  syncUser(email: string | null | undefined): Promise<void> {
+    const normalized = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (!normalized || typeof localStorage === 'undefined') {
+      return Promise.resolve();
+    }
+    try {
+      const prev = localStorage.getItem(LAST_CACHE_USER_STORAGE_KEY);
+      localStorage.setItem(LAST_CACHE_USER_STORAGE_KEY, normalized);
+      if (prev && prev !== normalized) {
+        memoryFallback.clear();
+        inFlightNetwork.clear();
+        return clientCache.clear().catch(() => {});
+      }
+    } catch {}
+    return Promise.resolve();
+  },
+
+  /**
+   * Resets in-memory scope versions (intended for unit tests).
+   */
+  resetScopes(): void {
+    knownScopes.clear();
+  },
+
+  /**
+   * Dual-Strategy + KV-Versioned Unified Fetch:
    * - Mode 'ttl': returns valid local cache instantly without any network request. Fetches and updates only on expiration.
-   * - Mode 'swr': immediately emits cached data for 0ms initial render, while concurrently fetching fresh network data in the background.
+   * - Mode 'versioned': binds cached payload to server KV scopeRev; 0 network requests while scopeRev matches within ttlMs.
+   * - Mode 'swr': immediately emits cached data for 0ms initial render, skipping background fetch while within freshMs.
    */
   async fetchWithCache<T = any>(
     key: string,
     url: string,
     options: FetchWithCacheOptions<T>
   ): Promise<T> {
-    const { mode, ttlMs = 180000, init, onData } = options;
+    const { mode, ttlMs = 180000, freshMs, scope, init, onData } = options;
 
     if (mode === 'ttl') {
       const cached = await getEnvelope<T>(key);
@@ -285,6 +383,28 @@ export const clientCache = {
 
       const freshData = await fetchJsonWithDeduplication<T>(url, init);
       await setEnvelope(key, freshData, ttlMs);
+      if (onData) onData(freshData, false);
+      return freshData;
+    }
+
+    if (mode === 'versioned') {
+      const maxAgeMs = options.ttlMs ?? DEFAULT_VERSIONED_TTL_MS;
+      const cached = await getEnvelope<T>(key);
+      const knownRev = scope ? knownScopes.get(scope) || 0 : 0;
+      const now = Date.now();
+      if (
+        cached &&
+        cached.scope === scope &&
+        (cached.scopeRev ?? 0) === knownRev &&
+        now - cached.cachedAt < maxAgeMs
+      ) {
+        if (onData) onData(cached.data, true);
+        return cached.data;
+      }
+
+      const freshData = await fetchJsonWithDeduplication<T>(url, init);
+      const latestRev = scope ? knownScopes.get(scope) || 0 : 0;
+      await setEnvelope(key, freshData, maxAgeMs, scope ? { scope, scopeRev: latestRev } : undefined);
       if (onData) onData(freshData, false);
       return freshData;
     }
@@ -302,6 +422,9 @@ export const clientCache = {
         } catch (e) {
           console.warn('[Cache SWR onData error]', e);
         }
+      }
+      if (freshMs && freshMs > 0 && Date.now() - cached.cachedAt < freshMs) {
+        return cached.data;
       }
     }
 

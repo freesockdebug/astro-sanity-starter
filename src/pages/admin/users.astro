@@ -813,7 +813,7 @@ const pageTitle = 'Customer & Access Management';
     },
   });
 
-  function loadUsers(updateUrl = true, pushUrl = true) {
+  function loadUsers(updateUrl = true, pushUrl = true, forceFresh = false) {
     $id('users-pagination-container')?.classList.add('hidden');
     updateActiveVisuals();
     if (updateUrl) {
@@ -830,7 +830,7 @@ const pageTitle = 'Customer & Access Management';
     if (currentTimeWindow !== 'ALL') qs.set('timeWindow', currentTimeWindow);
     if (currentAssignedTo) qs.set('assignedTo', currentAssignedTo);
     const cacheKey = `admin:users:${currentTier}:${currentStatus}:${currentTimeWindow}:${currentAssignedTo}:${currentSearch}:${currentPage}:${currentLimit}`;
-    usersFetcher.fetch(`/api/admin/users?${qs}`, cacheKey);
+    usersFetcher.fetch(`/api/admin/users?${qs}`, cacheKey, forceFresh);
   }
 
   // Event Delegation for Drawer & Tabs
@@ -1221,7 +1221,7 @@ const pageTitle = 'Customer & Access Management';
     formId: 'users-search-form',
     signal,
     onSearch: (val) => { currentSearch = val; currentPage = 1; loadUsers(true, false); },
-    onRefresh: () => loadUsers(false),
+    onRefresh: () => loadUsers(false, true, true),
   });
 
   // Scope filter clicks

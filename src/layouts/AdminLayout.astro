@@ -988,6 +988,11 @@ const enableImageProxy = SanityImageService.isProxyEnabled();
             </div>
           </div>
         </dialog>
+        <script
+          type="application/json"
+          id="admin-cache-scopes"
+          set:html={JSON.stringify({ scopes: (Astro.locals as any)?.routeRevisions?.scopes || {}, user: safeEmail }).replace(/</g, '\\u003c')}
+        />
       </>
     )
   }
@@ -995,6 +1000,15 @@ const enableImageProxy = SanityImageService.isProxyEnabled();
   <script>
     import { initAppShellRouter } from '@utils/appShellRouter';
     import { hydrateAdminTimes } from '@utils/adminWorkbench';
+    import { clientCache } from '@utils/clientCache';
+    try {
+      const scopeSeedEl = document.getElementById('admin-cache-scopes');
+      if (scopeSeedEl?.textContent) {
+        const seed = JSON.parse(scopeSeedEl.textContent);
+        clientCache.syncUser(seed?.user);
+        clientCache.syncScopes(seed?.scopes);
+      }
+    } catch {}
     initAppShellRouter({ scope: 'admin' });
     hydrateAdminTimes();
     document.addEventListener('shell:page-load', () => hydrateAdminTimes());

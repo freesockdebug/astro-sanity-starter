@@ -923,7 +923,7 @@ const canAssign = Boolean(adminContext?.isRootAdmin || adminContext?.permissions
     }
   }
 
-  async function fetchOrders(updateUrl = true, pushUrl = true) {
+  async function fetchOrders(updateUrl = true, pushUrl = true, forceFresh = false) {
     selectedOrderIds.clear();
     const selectAllEl = document.getElementById('orders-select-all') as HTMLInputElement | null;
     if (selectAllEl) selectAllEl.checked = false;
@@ -976,11 +976,15 @@ const canAssign = Boolean(adminContext?.isRootAdmin || adminContext?.permissions
       qs.set('limit', String(currentLimit));
 
       const cacheKey = `admin:orders:${currentStatus}:${currentSearch}:${currentTimeWindow}:${currentAssignedTo}:${currentPage}:${currentLimit}`;
+      if (forceFresh) {
+        await clientCache.del(cacheKey);
+      }
       await clientCache.fetchWithCache(
         cacheKey,
         `/api/admin/orders?${qs.toString()}`,
         {
           mode: 'swr',
+          freshMs: forceFresh ? 0 : 20_000,
           init: { signal: activeAbortController.signal },
           onData: (data: AdminOrdersApiResponse) => {
             if (skeletonTimer) clearTimeout(skeletonTimer);
@@ -1178,7 +1182,7 @@ const canAssign = Boolean(adminContext?.isRootAdmin || adminContext?.permissions
       currentPage = 1;
       fetchOrders(true, false);
     },
-    onRefresh: () => fetchOrders(false),
+    onRefresh: () => fetchOrders(false, true, true),
   });
 
   // Scope filter clicks

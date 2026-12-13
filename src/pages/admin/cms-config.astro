@@ -278,6 +278,7 @@ const inpCls = 'w-full px-3 py-2 rounded-xl bg-white border border-black/10 focu
 
 <script>
   import { DEFAULT_BRAND_TITLE } from '@data/defaults';
+  import { clientCache } from '@utils/clientCache';
   import { escapeHtml, getLocaleVal, getFallbackEn, setLocaleVal, $val, $chk } from '@utils/adminWorkbench';
 
   const getCurrentLocale = () => ((window as any).__getAdminContentLocale?.() || 'en') as string;
@@ -365,12 +366,18 @@ const inpCls = 'w-full px-3 py-2 rounded-xl bg-white border border-black/10 focu
       $val('rfq-amazon-store-url', r.defaultAmazonStoreUrl || '');
     }
 
-    async function loadConfigs() {
+    async function loadConfigs(forceFresh = false) {
       try {
-        const res = await fetch('/api/admin/cms/config');
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error(data.error || 'Failed to load configs');
-        configs = data.configs;
+        if (forceFresh) {
+          await clientCache.del('admin:cms:config');
+        }
+        const data: any = await clientCache.fetchWithCache(
+          'admin:cms:config',
+          '/api/admin/cms/config',
+          { mode: 'versioned', scope: 'config', ttlMs: 5 * 60 * 1000 }
+        );
+        if (!data?.success) throw new Error(data?.error || 'Failed to load configs');
+        configs = JSON.parse(JSON.stringify(data.configs));
         populateFormFromConfigs();
       } catch (e: any) {
         (window as any).__showToast?.(e.message, 'error');
@@ -539,7 +546,8 @@ const inpCls = 'w-full px-3 py-2 rounded-xl bg-white border border-black/10 focu
         if (activeTab === 'site' && typeof configs.siteConfig.enableImageProxy === 'boolean') {
           (window as any).__ENABLE_IMAGE_PROXY__ = configs.siteConfig.enableImageProxy;
         }
-        loadConfigs();
+        await clientCache.del('admin:cms:config');
+        loadConfigs(true);
       } catch (e: any) {
         (window as any).__showToast?.(e.message, 'error');
       }

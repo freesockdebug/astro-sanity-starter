@@ -91,6 +91,13 @@
 - **列显隐/顺序/列宽持久化 (`useTableSettings.ts` & `/api/admin/table-settings`)**：
   - 每个管理员在各业务表（`orders`、`users`、`members`、`waf`、`logs`、`logins`）的列偏好保存在 `system_settings` 表的 `table_pref:<userKey>:<tableId>` 键下（SSR 首屏直出零抖动，客户端拖拽列宽或勾选列后防抖异步保存）。
   - `system_settings` 全局 L1/L2 缓存在读取时通过 `WHERE key NOT LIKE 'table_pref:%'` 显式隔离个人表格偏好，防止个人 UI 设置污染全局系统配置缓存。
+  - **跨页防抖冷却与并发去重 (`lastCloudHydratedAt` + `inFlightCloudHydrates`)**：`useTableSettings` 对同 `tableKey` 维护 30 分钟持久化云端水合冷却窗口（同时写入 `localStorage` `admin_table_sync_ts:<tableKey>` 与内存 `Map`，本地 `PUT` / `DELETE` 成功时同步刷新计时）以及并发 `in-flight` 请求折叠，避免 PJAX 切页、并发初始化或 F5 整页刷新时在列配置未变更情况下重复请求 `GET /api/admin/table-settings`。
+
+### 5.3 L4 浏览器版本感知缓存与 SWR 节流 (`clientCache.ts` + `X-Cache-Scopes`)
+- **复用 KV 版本账本 (`cms:route_revs.scopes`)**：`src/middleware.ts` 对 `/admin*` 与 `/api/admin*` 响应注入轻量 `X-Cache-Scopes` 头（仅含 7 域整型时间戳，通过 `getLocalCacheScopes()` 0 I/O 读取），`AdminLayout.astro` 在首屏 SSR 注入 `#admin-cache-scopes` 并调用 `clientCache.syncUser()` 与 `clientCache.syncScopes()`（切换账号时自动清库隔离）；`appShellRouter.ts` 对每次 `fetch` 响应顺带同步最新作用域版本。
+- **低频 CMS 域 (`mode: 'versioned'`)**：`/admin/products`、`/admin/pages`、`/admin/cms-config` 绑定 `products` / `pages` / `config` 作用域版本号与 5 分钟安全兜底 TTL——版本号不变时切页 0 网络请求，变更或写操作后精准失效。
+- **高频交易列表 (`mode: 'swr'` + `freshMs: 20_000`)**：`/admin/orders`、`/admin/users`、`/admin/logins` 与买手 `/orders` 在 20 秒新鲜窗口内切回直接复用本地缓存，手动点击 Refresh 或写操作失效时强制绕过新鲜期重拉。
+- **PJAX 快照止损清空**：`appShellRouter.ts` 保留业务写操作清空 `prefetchCache` / `snapshotCache` 的一致性屏障（`UI-ADV-04`），仅排除 `/api/admin/table-settings`、`/api/telemetry` 与 `/api/client-error` 等非业务写操作，并将 `PREFETCH_TTL_MS` 调整为 `60_000` (60s) 减少无谓的后台 SSR HTML 漂移校验。
 
 
 ---

@@ -9,6 +9,8 @@ import { getTierConfig, DICT_COLOR_TO_TIER_STYLE } from '../src/utils/tier.js';
 import { toText } from '../src/i18n/utils.js';
 import { toPostgresSql, formatUtcCutoff, sanitizePostgresConnectionString } from '../src/db/client.js';
 import { resolveThemeContext, useStorefrontTheme } from '../src/config/storefrontThemes.js';
+import { clientCache } from '../src/utils/clientCache.js';
+import { useTableSettings, clearTableSettingsHydrationCache } from '../src/hooks/useTableSettings.js';
 
 test('escapeHtml escapes dangerous HTML characters to prevent XSS', () => {
   assert.equal(escapeHtml('<script>alert("xss")</script>'), '&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
@@ -466,5 +468,204 @@ test('createPaginationController triggers onPageChange once per click and detach
   } finally {
     if (prevDoc === undefined) delete (globalThis as any).document;
     else (globalThis as any).document = prevDoc;
+  }
+});
+
+test('clientCache mode="versioned" skips network while KV scopeRev matches and invalidates on scope bump', async () => {
+  const prevFetch = globalThis.fetch;
+  let fetchCount = 0;
+  let serverVersion = 1;
+  let serverScopeRev = 100;
+
+  await clientCache.clear();
+  clientCache.resetScopes();
+
+  (globalThis as any).fetch = async () => {
+    fetchCount++;
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'X-Cache-Scopes': JSON.stringify({ products: serverScopeRev }) }),
+      json: async () => ({ success: true, version: serverVersion }),
+    };
+  };
+
+  try {
+    const first = await clientCache.fetchWithCache('test:cms:products', '/api/admin/cms/products', {
+      mode: 'versioned',
+      scope: 'products',
+      ttlMs: 60_000,
+    });
+    assert.deepEqual(first, { success: true, version: 1 });
+    assert.equal(fetchCount, 1);
+    assert.equal(clientCache.getScopeRev('products'), 100);
+
+    // Same scopeRev within ttlMs -> 0 network requests
+    let fromCacheFlag: boolean | null = null;
+    const second = await clientCache.fetchWithCache('test:cms:products', '/api/admin/cms/products', {
+      mode: 'versioned',
+      scope: 'products',
+      ttlMs: 60_000,
+      onData: (_d, isFromCache) => {
+        fromCacheFlag = isFromCache;
+      },
+    });
+    assert.deepEqual(second, { success: true, version: 1 });
+    assert.equal(fromCacheFlag, true);
+    assert.equal(fetchCount, 1);
+
+    // Piggybacked X-Cache-Scopes bump -> immediate invalidation and refetch
+    serverVersion = 2;
+    serverScopeRev = 250;
+    clientCache.syncScopesFromHeaders(
+      new Headers({ 'X-Cache-Scopes': JSON.stringify({ products: 250 }) })
+    );
+    const third = await clientCache.fetchWithCache('test:cms:products', '/api/admin/cms/products', {
+      mode: 'versioned',
+      scope: 'products',
+      ttlMs: 60_000,
+    });
+    assert.deepEqual(third, { success: true, version: 2 });
+    assert.equal(fetchCount, 2);
+
+    // Transition from initial 0 -> positive scopeRev also invalidates
+    let pagesFetch = 0;
+    (globalThis as any).fetch = async () => {
+      pagesFetch++;
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ success: true, call: pagesFetch }),
+      };
+    };
+    await clientCache.fetchWithCache('test:cms:pages', '/api/admin/cms/pages', {
+      mode: 'versioned',
+      scope: 'pages',
+      ttlMs: 60_000,
+    });
+    assert.equal(pagesFetch, 1);
+    clientCache.syncScopes({ pages: 500 });
+    const pagesAfter = await clientCache.fetchWithCache('test:cms:pages', '/api/admin/cms/pages', {
+      mode: 'versioned',
+      scope: 'pages',
+      ttlMs: 60_000,
+    });
+    assert.equal(pagesFetch, 2);
+    assert.deepEqual(pagesAfter, { success: true, call: 2 });
+  } finally {
+    (globalThis as any).fetch = prevFetch;
+    await clientCache.clear();
+    clientCache.resetScopes();
+  }
+});
+
+test('clientCache mode="swr" skips background revalidation within freshMs and refetches after del', async () => {
+  const prevFetch = globalThis.fetch;
+  let fetchCount = 0;
+
+  await clientCache.clear();
+
+  (globalThis as any).fetch = async () => {
+    fetchCount++;
+    return {
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      json: async () => ({ count: fetchCount }),
+    };
+  };
+
+  try {
+    const first = await clientCache.fetchWithCache('test:swr:orders', '/api/admin/orders', {
+      mode: 'swr',
+      freshMs: 20_000,
+    });
+    assert.deepEqual(first, { count: 1 });
+    assert.equal(fetchCount, 1);
+
+    // Within freshMs -> returns cache immediately with 0 network calls
+    const second = await clientCache.fetchWithCache('test:swr:orders', '/api/admin/orders', {
+      mode: 'swr',
+      freshMs: 20_000,
+    });
+    assert.deepEqual(second, { count: 1 });
+    assert.equal(fetchCount, 1);
+
+    // Manual del (e.g. Refresh button) forces fresh fetch
+    await clientCache.del('test:swr:orders');
+    const third = await clientCache.fetchWithCache('test:swr:orders', '/api/admin/orders', {
+      mode: 'swr',
+      freshMs: 20_000,
+    });
+    assert.deepEqual(third, { count: 2 });
+    assert.equal(fetchCount, 2);
+  } finally {
+    (globalThis as any).fetch = prevFetch;
+    await clientCache.clear();
+  }
+});
+
+test('useTableSettings skips redundant cloud hydration within cooldown per tableKey', async () => {
+  const prevFetch = globalThis.fetch;
+  const prevLocalStorage = (globalThis as any).localStorage;
+  const storageMap = new Map<string, string>();
+  const fetchedUrls: string[] = [];
+
+  (globalThis as any).localStorage = {
+    getItem: (k: string) => storageMap.get(k) ?? null,
+    setItem: (k: string, v: string) => { storageMap.set(k, v); },
+    removeItem: (k: string) => { storageMap.delete(k); },
+  };
+  (globalThis as any).fetch = async (url: string) => {
+    fetchedUrls.push(String(url));
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, settings: null }),
+    };
+  };
+
+  clearTableSettingsHydrationCache();
+
+  try {
+    const cols = [{ id: 'id', label: 'ID', defaultWidth: 100, visible: true }];
+    const syncStatusEl = { innerHTML: '' } as any;
+
+    // Concurrent calls before first fetch settles share the same in-flight request (1 fetch total)
+    useTableSettings({ tableKey: 'orders', defaultColumns: cols, syncStatusEl });
+    useTableSettings({ tableKey: 'orders', defaultColumns: cols, syncStatusEl });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fetchedUrls.length, 1);
+    assert.ok(Number(storageMap.get('admin_table_sync_ts:orders')) > 0);
+
+    // Re-initializing the same tableKey within cooldown skips GET /api/admin/table-settings
+    syncStatusEl.innerHTML = '';
+    useTableSettings({ tableKey: 'orders', defaultColumns: cols, syncStatusEl });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fetchedUrls.length, 1);
+    assert.match(syncStatusEl.innerHTML, /Synced/);
+
+    // Simulated reload: memory cleared via new localStorage-backed check still respects persisted sync_ts
+    storageMap.set('admin_table_sync_ts:logs', String(Date.now()));
+    useTableSettings({ tableKey: 'logs', defaultColumns: cols, syncStatusEl });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fetchedUrls.length, 1);
+
+    // Different tableKey without persisted sync_ts still hydrates independently
+    useTableSettings({ tableKey: 'users', defaultColumns: cols, syncStatusEl });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fetchedUrls.length, 2);
+
+    // Clearing hydration cache clears both memory and persisted sync_ts
+    clearTableSettingsHydrationCache();
+    useTableSettings({ tableKey: 'orders', defaultColumns: cols, syncStatusEl });
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(fetchedUrls.length, 3);
+  } finally {
+    clearTableSettingsHydrationCache();
+    (globalThis as any).fetch = prevFetch;
+    if (prevLocalStorage === undefined) delete (globalThis as any).localStorage;
+    else (globalThis as any).localStorage = prevLocalStorage;
   }
 });

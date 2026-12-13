@@ -122,6 +122,13 @@ let preloadRebuildPending = false;
 let preloadRebuildEnv: any = undefined;
 const ROUTE_REVS_SYNC_INTERVAL_MS = 30_000;
 
+/**
+ * Returns a shallow snapshot of the isolate's in-memory KV cache scope timestamps (0 I/O).
+ */
+export function getLocalCacheScopes(): Partial<Record<CacheLedgerScope, number>> {
+  return localRouteRevs?.scopes ? { ...localRouteRevs.scopes } : {};
+}
+
 function normalizeLedger(raw: any): RouteRevisionsLedger {
   if (raw && typeof raw === 'object' && typeof raw.v === 'number' && raw.routes && typeof raw.routes === 'object') {
     return {

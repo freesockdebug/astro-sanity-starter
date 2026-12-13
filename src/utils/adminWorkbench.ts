@@ -167,6 +167,7 @@ export interface WorkbenchFetcherConfig<T = any> {
   contentEl?: HTMLElement | null;
   emptyEl?: HTMLElement | null;
   delayMs?: number;
+  freshMs?: number;
   onData: (data: T, isFromCache: boolean) => void;
   onError?: (err: any) => void;
 }
@@ -201,6 +202,7 @@ export function createWorkbenchFetcher<T = any>(cfg: WorkbenchFetcherConfig<T>) 
 
       await clientCache.fetchWithCache<T>(cacheKey, url, {
         mode: 'swr',
+        freshMs: forceFresh ? 0 : (cfg.freshMs ?? 20_000),
         init: { signal: activeAbortController.signal },
         onData: (data: T, isFromCache: boolean) => {
           if (skeletonTimer) clearTimeout(skeletonTimer);

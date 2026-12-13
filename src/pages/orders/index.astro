@@ -904,6 +904,7 @@ const i18nClient = Object.fromEntries(ORDER_I18N_KEYS.map((k) => [k, t(`orders.$
           `/api/orders?${query.toString()}`,
           {
             mode: 'swr',
+            freshMs: 20_000,
             onData: (data: any) => {
               if (!data?.success) return;
               ordersList = data.orders || [];
