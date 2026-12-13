@@ -141,223 +141,234 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
 };
 ---
 
-<section id="waf-condition-builder" class="adm-card p-4 space-y-3">
-  <div class="flex flex-wrap items-center justify-between gap-2.5">
-    <div>
-      <div class="flex items-center gap-2">
+<section id="waf-condition-builder" class="adm-card p-2.5 sm:p-4 space-y-2 sm:space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <h2 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">WAF Dynamic Rules Engine</h2>
         <span id="waf-custom-rules-count" class="adm-badge adm-badge-info" data-preset-count={presetTotalCount}>
           {totalRulesCount} Rules ({presetTotalCount} Preset · {customDbRules.length} Custom)
         </span>
       </div>
-      <p class="text-[11px] text-[#86868b]">
+      <p class="hidden sm:block text-[11px] text-[#86868b]">
         Database-backed rules compiled once per L1/L2 cache fill. Edit built-in system patterns, add multi-condition rules, set priority/strike weights, or test in Shadow mode.
       </p>
     </div>
 
     <!-- Unified Scope Filter Tabs -->
-    <div id="waf-rule-filter-tabs" class="inline-flex flex-wrap items-center gap-1 rounded-xl bg-[#f5f5f7] p-1 border border-black/5">
-      <button type="button" data-rule-filter="all" class="waf-filter-tab px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#1d1d1f] shadow-2xs cursor-pointer">
+    <div id="waf-rule-filter-tabs" class="flex items-center gap-1 overflow-x-auto no-scrollbar max-w-full sm:inline-flex sm:flex-wrap rounded-xl bg-[#f5f5f7] p-1 border border-black/5">
+      <button type="button" data-rule-filter="all" class="waf-filter-tab whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#1d1d1f] shadow-2xs cursor-pointer">
         All ({totalRulesCount})
       </button>
-      <button type="button" data-rule-filter="custom" class="waf-filter-tab px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
+      <button type="button" data-rule-filter="custom" class="waf-filter-tab whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
         Custom ({customDbRules.length})
       </button>
-      <button type="button" data-rule-filter="block_malicious_ips" class="waf-filter-tab px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
+      <button type="button" data-rule-filter="block_malicious_ips" class="waf-filter-tab whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
         Malicious IP ({WAF_CONDITION_CATALOG.block_malicious_ips.length})
       </button>
-      <button type="button" data-rule-filter="strict_rate_limiting" class="waf-filter-tab px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
+      <button type="button" data-rule-filter="strict_rate_limiting" class="waf-filter-tab whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
         Rate Limit ({WAF_CONDITION_CATALOG.strict_rate_limiting.length})
       </button>
-      <button type="button" data-rule-filter="bot_challenge" class="waf-filter-tab px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
+      <button type="button" data-rule-filter="bot_challenge" class="waf-filter-tab whitespace-nowrap shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
         Bot Challenge ({WAF_CONDITION_CATALOG.bot_challenge.length})
       </button>
     </div>
   </div>
 
-  <!-- 1. Incremental Dynamic Rule Builder Bar -->
+  <!-- 1. Incremental Dynamic Rule Builder Bar (Collapsible on mobile) -->
   {canManage && (
-    <div class="rounded-2xl border border-black/8 bg-[#fafafc] p-3 space-y-2.5">
-      <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
-        <label class="block space-y-1 md:col-span-3">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Logical Condition</span>
-          <select id="waf-builder-field" autocomplete="off" class="adm-input text-[11px] font-semibold py-1.5">
-            {CONDITION_FIELD_OPTIONS.map((opt) => (
-              <option value={opt.value} data-placeholder={opt.placeholder}>{opt.label}</option>
-            ))}
-          </select>
-        </label>
+    <div class="rounded-xl sm:rounded-2xl border border-black/8 bg-[#fafafc] p-2.5 sm:p-3 space-y-2 sm:space-y-2.5">
+      <button
+        id="waf-builder-mobile-toggle"
+        type="button"
+        class="md:hidden w-full flex items-center justify-between text-[11px] font-semibold text-[#1d1d1f] cursor-pointer"
+      >
+        <span>+ Add Custom Rule / Simulator</span>
+        <span id="waf-builder-mobile-chevron" class="text-[10px] text-[#86868b]">▸</span>
+      </button>
 
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Operator</span>
-          <select id="waf-builder-operator" autocomplete="off" class="adm-input font-mono text-[11px] py-1.5">
-            {OPERATOR_OPTIONS.map((opt) => (
-              <option value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label id="waf-builder-header-wrap" class="hidden space-y-1 md:col-span-2">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Header Name</span>
-          <input
-            id="waf-builder-header-name"
-            type="text"
-            autocomplete="off"
-            placeholder="e.g. origin, referer"
-            class="adm-input font-mono text-[11px] py-1.5"
-          />
-        </label>
-
-        <label id="waf-builder-value-wrap" class="block space-y-1 md:col-span-3">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Match Pattern / Value</span>
-          <input
-            id="waf-builder-value"
-            type="text"
-            autocomplete="off"
-            placeholder="e.g. /wp-admin, /secret-api, .bak"
-            class="adm-input font-mono text-[11px] py-1.5"
-          />
-        </label>
-
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Action</span>
-          <select id="waf-builder-action" autocomplete="off" class="adm-input text-[11px] font-medium py-1.5">
-            {ACTION_OPTIONS.map((opt) => (
-              <option value={opt.value}>{opt.label}</option>
-            ))}
-          </select>
-        </label>
-
-        <label id="waf-builder-limit-wrap" class="hidden space-y-1 md:col-span-1">
-          <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Max Req</span>
-          <input
-            id="waf-builder-limit"
-            type="number"
-            min="1"
-            max="5000"
-            value="20"
-            autocomplete="off"
-            class="adm-input font-mono text-[11px] py-1.5"
-          />
-        </label>
-
-        <div class="md:col-span-1 flex justify-end">
-          <button
-            id="waf-builder-add-btn"
-            type="button"
-            class="adm-btn w-full justify-center py-1.5 text-[11px]"
-          >
-            + Add
-          </button>
-        </div>
-      </div>
-
-      <!-- Optional Rule Metadata: Name / Match Mode / Priority / Strike Weight / TTL + 2nd Condition -->
-      <div class="grid grid-cols-2 md:grid-cols-12 gap-2 items-end pt-1.5 border-t border-black/5">
-        <label class="block space-y-1 col-span-2 md:col-span-4">
-          <span class="text-[10px] font-semibold text-[#52525b]">Rule Name (optional)</span>
-          <input id="waf-builder-name" type="text" autocomplete="off" placeholder="e.g. Block NewBot Scraper" class="adm-input text-[11px] py-1" />
-        </label>
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-semibold text-[#52525b]">Match Logic</span>
-          <select id="waf-builder-match-mode" autocomplete="off" class="adm-input text-[11px] py-1">
-            <option value="ALL">ALL (AND)</option>
-            <option value="ANY">ANY (OR)</option>
-          </select>
-        </label>
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-semibold text-[#52525b]">Priority (1–999)</span>
-          <input id="waf-builder-priority" type="number" min="1" max="999" value="50" autocomplete="off" class="adm-input font-mono text-[11px] py-1" />
-        </label>
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-semibold text-[#52525b]">Strike Weight</span>
-          <input id="waf-builder-strike" type="number" min="0" max="10" value="0" autocomplete="off" class="adm-input font-mono text-[11px] py-1" />
-        </label>
-        <label class="block space-y-1 md:col-span-2">
-          <span class="text-[10px] font-semibold text-[#52525b]">TTL Expiration</span>
-          <select id="waf-builder-ttl" autocomplete="off" class="adm-input text-[11px] py-1">
-            <option value="">Permanent</option>
-            <option value="60">1 Hour</option>
-            <option value="120">2 Hours</option>
-            <option value="1440">24 Hours</option>
-            <option value="10080">7 Days</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="pt-1">
-        <button id="waf-cond2-toggle-btn" type="button" class="text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
-          + Add 2nd Composite Condition (AND / OR)
-        </button>
-        <div id="waf-builder-cond2-wrap" class="hidden mt-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-          <label class="block space-y-1 md:col-span-4">
-            <span class="text-[10px] font-semibold text-[#52525b]">2nd Field</span>
-            <select id="waf-builder-field2" autocomplete="off" class="adm-input text-[11px] py-1">
+      <div id="waf-builder-mobile-body" class="hidden md:block space-y-2.5">
+        <div class="grid grid-cols-2 md:grid-cols-12 gap-2 md:gap-2.5 items-end">
+          <label class="block space-y-1 md:col-span-3">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Logical Condition</span>
+            <select id="waf-builder-field" autocomplete="off" class="adm-input text-[11px] font-semibold py-1.5">
               {CONDITION_FIELD_OPTIONS.map((opt) => (
-                <option value={opt.value}>{opt.label}</option>
+                <option value={opt.value} data-placeholder={opt.placeholder}>{opt.label}</option>
               ))}
             </select>
           </label>
-          <label class="block space-y-1 md:col-span-3">
-            <span class="text-[10px] font-semibold text-[#52525b]">2nd Operator</span>
-            <select id="waf-builder-operator2" autocomplete="off" class="adm-input font-mono text-[11px] py-1">
+
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Operator</span>
+            <select id="waf-builder-operator" autocomplete="off" class="adm-input font-mono text-[11px] py-1.5">
               {OPERATOR_OPTIONS.map((opt) => (
                 <option value={opt.value}>{opt.label}</option>
               ))}
             </select>
           </label>
-          <label class="block space-y-1 md:col-span-5">
-            <span class="text-[10px] font-semibold text-[#52525b]">2nd Value (optional; leave blank for 1-condition rule)</span>
-            <input id="waf-builder-value2" type="text" autocomplete="off" placeholder="e.g. POST or RU or headerName: value" class="adm-input font-mono text-[11px] py-1" />
-          </label>
-        </div>
-      </div>
 
-      <!-- Compact Rule Simulator Toggle & Bar -->
-      <div class="pt-2 border-t border-black/5">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <button
-            id="waf-sim-toggle-btn"
-            type="button"
-            class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#52525b] hover:text-[#1d1d1f] cursor-pointer"
-          >
-            <span>🧪 Rule Simulator (Dry-Run against live compiled DB ruleset)</span>
-            <span id="waf-sim-chevron" class="text-[10px]">▸</span>
-          </button>
-          <span id="waf-sim-result" class="hidden text-[11px] font-mono px-2 py-0.5 rounded-md border"></span>
-        </div>
-        <div id="waf-sim-panel" class="hidden mt-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
-          <label class="block space-y-1 md:col-span-1">
-            <span class="text-[10px] font-semibold text-[#52525b]">Method</span>
-            <select id="waf-sim-method" autocomplete="off" class="adm-input font-mono text-[11px] py-1">
-              <option value="GET">GET</option>
-              <option value="POST">POST</option>
+          <label id="waf-builder-header-wrap" class="hidden space-y-1 col-span-2 md:col-span-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Header Name</span>
+            <input
+              id="waf-builder-header-name"
+              type="text"
+              autocomplete="off"
+              placeholder="e.g. origin, referer"
+              class="adm-input font-mono text-[11px] py-1.5"
+            />
+          </label>
+
+          <label id="waf-builder-value-wrap" class="block space-y-1 col-span-2 md:col-span-3">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Match Pattern / Value</span>
+            <input
+              id="waf-builder-value"
+              type="text"
+              autocomplete="off"
+              placeholder="e.g. /wp-admin, /secret-api, .bak"
+              class="adm-input font-mono text-[11px] py-1.5"
+            />
+          </label>
+
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Action</span>
+            <select id="waf-builder-action" autocomplete="off" class="adm-input text-[11px] font-medium py-1.5">
+              {ACTION_OPTIONS.map((opt) => (
+                <option value={opt.value}>{opt.label}</option>
+              ))}
             </select>
           </label>
-          <label class="block space-y-1 md:col-span-3">
-            <span class="text-[10px] font-semibold text-[#52525b]">Test Path + Query</span>
-            <input id="waf-sim-path" type="text" autocomplete="off" value="/products?q=cashmere" class="adm-input font-mono text-[11px] py-1" />
+
+          <label id="waf-builder-limit-wrap" class="hidden space-y-1 md:col-span-1">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-[#52525b]">Max Req</span>
+            <input
+              id="waf-builder-limit"
+              type="number"
+              min="1"
+              max="5000"
+              value="20"
+              autocomplete="off"
+              class="adm-input font-mono text-[11px] py-1.5"
+            />
           </label>
-          <label class="block space-y-1 md:col-span-2">
-            <span class="text-[10px] font-semibold text-[#52525b]">Client IP</span>
-            <input id="waf-sim-ip" type="text" autocomplete="off" value="198.51.100.10" class="adm-input font-mono text-[11px] py-1" />
-          </label>
-          <label class="block space-y-1 md:col-span-1">
-            <span class="text-[10px] font-semibold text-[#52525b]">Country</span>
-            <input id="waf-sim-country" type="text" autocomplete="off" placeholder="US" maxlength="4" class="adm-input font-mono text-[11px] py-1 uppercase" />
-          </label>
-          <label class="block space-y-1 md:col-span-2">
-            <span class="text-[10px] font-semibold text-[#52525b]">User-Agent</span>
-            <input id="waf-sim-ua" type="text" autocomplete="off" value="Mozilla/5.0 Chrome/126.0" class="adm-input font-mono text-[11px] py-1" />
-          </label>
-          <label class="block space-y-1 md:col-span-2">
-            <span class="text-[10px] font-semibold text-[#52525b]">Extra Header</span>
-            <input id="waf-sim-header" type="text" autocomplete="off" placeholder="referer: https://..." class="adm-input font-mono text-[11px] py-1" />
-          </label>
-          <div class="md:col-span-1 flex justify-end">
-            <button id="waf-sim-run-btn" type="button" class="adm-btn-secondary w-full justify-center py-1 text-[11px]">
-              Simulate
+
+          <div class="col-span-2 md:col-span-1 flex justify-end">
+            <button
+              id="waf-builder-add-btn"
+              type="button"
+              class="adm-btn w-full justify-center py-1.5 text-[11px]"
+            >
+              + Add
             </button>
+          </div>
+        </div>
+
+        <!-- Optional Rule Metadata: Name / Match Mode / Priority / Strike Weight / TTL + 2nd Condition -->
+        <div class="grid grid-cols-2 md:grid-cols-12 gap-2 items-end pt-1.5 border-t border-black/5">
+          <label class="block space-y-1 col-span-2 md:col-span-4">
+            <span class="text-[10px] font-semibold text-[#52525b]">Rule Name (optional)</span>
+            <input id="waf-builder-name" type="text" autocomplete="off" placeholder="e.g. Block NewBot Scraper" class="adm-input text-[11px] py-1" />
+          </label>
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-semibold text-[#52525b]">Match Logic</span>
+            <select id="waf-builder-match-mode" autocomplete="off" class="adm-input text-[11px] py-1">
+              <option value="ALL">ALL (AND)</option>
+              <option value="ANY">ANY (OR)</option>
+            </select>
+          </label>
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-semibold text-[#52525b]">Priority (1–999)</span>
+            <input id="waf-builder-priority" type="number" min="1" max="999" value="50" autocomplete="off" class="adm-input font-mono text-[11px] py-1" />
+          </label>
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-semibold text-[#52525b]">Strike Weight</span>
+            <input id="waf-builder-strike" type="number" min="0" max="10" value="0" autocomplete="off" class="adm-input font-mono text-[11px] py-1" />
+          </label>
+          <label class="block space-y-1 md:col-span-2">
+            <span class="text-[10px] font-semibold text-[#52525b]">TTL Expiration</span>
+            <select id="waf-builder-ttl" autocomplete="off" class="adm-input text-[11px] py-1">
+              <option value="">Permanent</option>
+              <option value="60">1 Hour</option>
+              <option value="120">2 Hours</option>
+              <option value="1440">24 Hours</option>
+              <option value="10080">7 Days</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="pt-1">
+          <button id="waf-cond2-toggle-btn" type="button" class="text-[11px] font-medium text-[#52525b] hover:text-[#1d1d1f] cursor-pointer">
+            + Add 2nd Composite Condition (AND / OR)
+          </button>
+          <div id="waf-builder-cond2-wrap" class="hidden mt-2 grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+            <label class="block space-y-1 md:col-span-4">
+              <span class="text-[10px] font-semibold text-[#52525b]">2nd Field</span>
+              <select id="waf-builder-field2" autocomplete="off" class="adm-input text-[11px] py-1">
+                {CONDITION_FIELD_OPTIONS.map((opt) => (
+                  <option value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+            <label class="block space-y-1 md:col-span-3">
+              <span class="text-[10px] font-semibold text-[#52525b]">2nd Operator</span>
+              <select id="waf-builder-operator2" autocomplete="off" class="adm-input font-mono text-[11px] py-1">
+                {OPERATOR_OPTIONS.map((opt) => (
+                  <option value={opt.value}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+            <label class="block space-y-1 md:col-span-5">
+              <span class="text-[10px] font-semibold text-[#52525b]">2nd Value (optional; leave blank for 1-condition rule)</span>
+              <input id="waf-builder-value2" type="text" autocomplete="off" placeholder="e.g. POST or RU or headerName: value" class="adm-input font-mono text-[11px] py-1" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Compact Rule Simulator Toggle & Bar -->
+        <div class="pt-2 border-t border-black/5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button
+              id="waf-sim-toggle-btn"
+              type="button"
+              class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#52525b] hover:text-[#1d1d1f] cursor-pointer"
+            >
+              <span>🧪 Rule Simulator (Dry-Run against live compiled DB ruleset)</span>
+              <span id="waf-sim-chevron" class="text-[10px]">▸</span>
+            </button>
+            <span id="waf-sim-result" class="hidden text-[11px] font-mono px-2 py-0.5 rounded-md border"></span>
+          </div>
+          <div id="waf-sim-panel" class="hidden mt-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-end">
+            <label class="block space-y-1 md:col-span-1">
+              <span class="text-[10px] font-semibold text-[#52525b]">Method</span>
+              <select id="waf-sim-method" autocomplete="off" class="adm-input font-mono text-[11px] py-1">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+              </select>
+            </label>
+            <label class="block space-y-1 md:col-span-3">
+              <span class="text-[10px] font-semibold text-[#52525b]">Test Path + Query</span>
+              <input id="waf-sim-path" type="text" autocomplete="off" value="/products?q=cashmere" class="adm-input font-mono text-[11px] py-1" />
+            </label>
+            <label class="block space-y-1 md:col-span-2">
+              <span class="text-[10px] font-semibold text-[#52525b]">Client IP</span>
+              <input id="waf-sim-ip" type="text" autocomplete="off" value="198.51.100.10" class="adm-input font-mono text-[11px] py-1" />
+            </label>
+            <label class="block space-y-1 md:col-span-1">
+              <span class="text-[10px] font-semibold text-[#52525b]">Country</span>
+              <input id="waf-sim-country" type="text" autocomplete="off" placeholder="US" maxlength="4" class="adm-input font-mono text-[11px] py-1 uppercase" />
+            </label>
+            <label class="block space-y-1 md:col-span-2">
+              <span class="text-[10px] font-semibold text-[#52525b]">User-Agent</span>
+              <input id="waf-sim-ua" type="text" autocomplete="off" value="Mozilla/5.0 Chrome/126.0" class="adm-input font-mono text-[11px] py-1" />
+            </label>
+            <label class="block space-y-1 md:col-span-2">
+              <span class="text-[10px] font-semibold text-[#52525b]">Extra Header</span>
+              <input id="waf-sim-header" type="text" autocomplete="off" placeholder="referer: https://..." class="adm-input font-mono text-[11px] py-1" />
+            </label>
+            <div class="md:col-span-1 flex justify-end">
+              <button id="waf-sim-run-btn" type="button" class="adm-btn-secondary w-full justify-center py-1 text-[11px]">
+                Simulate
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -389,11 +400,11 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
             data-custom-rule-id={rule.id}
             data-rule-scope="custom"
             class:list={[
-              'waf-unified-rule-row rounded-xl border border-black/8 bg-[#fafafc] px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-opacity',
+              'waf-unified-rule-row rounded-xl border border-black/8 bg-[#fafafc] px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 transition-opacity',
               rule.is_enabled === 0 && 'opacity-55',
             ]}
           >
-            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <div class="order-1 flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-none">
               <input
                 id={`waf-cr-${rule.id}`}
                 type="checkbox"
@@ -407,39 +418,16 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
               <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold bg-sky-50 text-sky-700 border-sky-200/80 shrink-0">
                 P{rule.priority}
               </span>
-              <div class="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0">
-                <span class="font-semibold text-[#1d1d1f]">{rule.name}</span>
-                {conds.map((c, idx) => (
-                  <span class="inline-flex items-center gap-1">
-                    {idx > 0 && <span class="text-[10px] font-bold text-[#86868b]">{rule.match_mode}</span>}
-                    <span class="font-medium text-[#52525b]">
-                      {FIELD_LABEL_MAP[c.field] || c.field}
-                      {c.headerName && <code class="ml-0.5 font-mono text-[10px]">[{c.headerName}]</code>}
-                    </span>
-                    <span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1 py-0.5 rounded">{String(c.op || '').replace(/_/g, ' ')}</span>
-                    <code class="font-mono text-[10px] text-[#1d1d1f] bg-white border border-black/10 px-1.5 py-0.5 rounded break-all">"{c.value}"</code>
-                  </span>
-                ))}
-                {rule.strike_weight > 0 && (
-                  <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/70 text-[10px] font-mono">
-                    +{rule.strike_weight} strike
-                  </span>
-                )}
-                {rule.expires_at && (
-                  <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200/70 text-[10px] font-mono">
-                    TTL
-                  </span>
-                )}
-              </div>
+              <span class="font-semibold text-[11px] text-[#1d1d1f] truncate">{rule.name}</span>
             </div>
 
-            <div class="flex items-center gap-1.5 shrink-0">
+            <div class="order-2 sm:order-3 flex items-center gap-1 sm:gap-1.5 shrink-0">
               <span class:list={['adm-badge', actionCls]}>{actionText}</span>
               {canManage && (
                 <button
                   type="button"
                   data-edit-rule-id={rule.id}
-                  class="waf-rule-edit-btn px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer"
+                  class="waf-rule-edit-btn px-1.5 sm:px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer"
                 >
                   Edit
                 </button>
@@ -450,11 +438,40 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
                   data-rule-id={rule.id}
                   aria-label="Delete rule"
                   title="Delete DB rule"
-                  class="waf-custom-rule-delete w-6 h-6 rounded-lg text-xs font-bold text-[#86868b] hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer flex items-center justify-center"
+                  class="waf-custom-rule-delete w-5 h-5 sm:w-6 sm:h-6 rounded-lg text-xs font-bold text-[#86868b] hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer flex items-center justify-center"
                 >
                   ×
                 </button>
               )}
+            </div>
+
+            <div
+              data-waf-rule-expr="true"
+              class="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0 pl-5 sm:pl-0 flex items-center gap-1 text-[10px] sm:text-[11px] cursor-pointer sm:cursor-default"
+            >
+              <div class="waf-rule-code-wrap flex items-center gap-1 min-w-0 truncate sm:flex-wrap sm:whitespace-normal">
+                {conds.map((c, idx) => (
+                  <span class="inline-flex items-center gap-1 min-w-0 max-w-full">
+                    {idx > 0 && <span class="text-[10px] font-bold text-[#86868b] shrink-0">{rule.match_mode}</span>}
+                    <span class="font-medium text-[#52525b] shrink-0">
+                      {FIELD_LABEL_MAP[c.field] || c.field}
+                      {c.headerName && <code class="ml-0.5 font-mono text-[10px]">[{c.headerName}]</code>}
+                    </span>
+                    <span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1 py-0.5 rounded shrink-0">{String(c.op || '').replace(/_/g, ' ')}</span>
+                    <code class="waf-rule-code font-mono text-[10px] text-[#1d1d1f] bg-white border border-black/10 px-1.5 py-0.5 rounded truncate sm:whitespace-normal sm:break-all">"{c.value}"</code>
+                  </span>
+                ))}
+                {rule.strike_weight > 0 && (
+                  <span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/70 text-[10px] font-mono shrink-0">
+                    +{rule.strike_weight} strike
+                  </span>
+                )}
+                {rule.expires_at && (
+                  <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200/70 text-[10px] font-mono shrink-0">
+                    TTL
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         );
@@ -482,11 +499,11 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
               data-rule-scope={group.mode}
               data-preset-mode={group.mode}
               class:list={[
-                'waf-unified-rule-row rounded-xl border border-black/8 bg-white px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-opacity',
+                'waf-unified-rule-row rounded-xl border border-black/8 bg-white px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 transition-opacity',
                 !isRateMode && !isSubChecked && 'opacity-55',
               ]}
             >
-              <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <div class="order-1 flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-none">
                 {isRateMode ? (
                   <input
                     id={`waf-preset-rl-${cond.key}`}
@@ -514,27 +531,16 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
                     class="waf-sub-checkbox w-3.5 h-3.5 accent-[#1d1d1f] rounded cursor-pointer shrink-0"
                   />
                 )}
-                <span class:list={['px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0', group.modeBadgeCls]}>
+                <span class:list={['hidden sm:inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0', group.modeBadgeCls]}>
                   {group.modeTitle}
                 </span>
                 {dbSys && (
                   <span data-sys-priority={sysId} class="text-[10px] font-mono text-[#86868b] shrink-0">P{dbSys.priority}</span>
                 )}
-                <div class="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0">
-                  <span class="font-semibold text-[#1d1d1f]">{cond.fieldExpr}</span>
-                  <span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1.5 py-0.5 rounded">
-                    {cond.operatorExpr}
-                  </span>
-                  <code
-                    data-preset-dynamic={cond.key === 'enableAutoBan' ? 'enableAutoBan' : undefined}
-                    class="font-mono text-[10px] text-[#1d1d1f] bg-[#fafafc] border border-black/8 px-1.5 py-0.5 rounded break-all"
-                  >
-                    {formatPresetCondition(cond.key, cond.condition)}
-                  </code>
-                </div>
+                <span class="font-semibold text-[11px] text-[#1d1d1f] truncate sm:shrink-0">{cond.fieldExpr}</span>
               </div>
 
-              <div class="flex items-center gap-1.5 shrink-0">
+              <div class="order-2 sm:order-3 flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <span
                   data-preset-mode-pill={group.mode}
                   class:list={[
@@ -560,12 +566,27 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
                   <button
                     type="button"
                     data-edit-rule-id={sysId}
-                    class="waf-rule-edit-btn px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer"
+                    class="waf-rule-edit-btn px-1.5 sm:px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer"
                     title="Customize conditions, priority, action, or strike weight in DB"
                   >
                     Edit
                   </button>
                 )}
+              </div>
+
+              <div
+                data-waf-rule-expr="true"
+                class="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0 pl-5 sm:pl-0 flex items-center gap-1 text-[10px] sm:text-[11px] cursor-pointer sm:cursor-default"
+              >
+                <span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1.5 py-0.5 rounded shrink-0">
+                  {cond.operatorExpr}
+                </span>
+                <code
+                  data-preset-dynamic={cond.key === 'enableAutoBan' ? 'enableAutoBan' : undefined}
+                  class="waf-rule-code font-mono text-[10px] text-[#52525b] sm:text-[#1d1d1f] bg-[#fafafc] border border-black/8 px-1.5 py-0.5 rounded truncate sm:whitespace-normal sm:break-all min-w-0 flex-1 sm:flex-initial"
+                >
+                  {formatPresetCondition(cond.key, cond.condition)}
+                </code>
               </div>
             </div>
           );
@@ -576,15 +597,15 @@ const parseRateLimit = (rawJson: string): { limit?: number; window_s?: number } 
 
   <!-- Inline DB Rule Editor Modal (supports system & custom rules, ReDoS validated) -->
   {canManage && (
-    <dialog id="waf-rule-edit-dialog" class="rounded-2xl border border-black/10 p-0 shadow-2xl max-w-2xl w-[94vw] backdrop:bg-black/35 m-auto">
-      <div class="p-4 border-b border-black/8 flex items-center justify-between">
+    <dialog id="waf-rule-edit-dialog" class="rounded-2xl border border-black/10 p-0 shadow-2xl max-w-2xl w-[94vw] max-h-[90dvh] overflow-hidden backdrop:bg-black/35 m-auto">
+      <div class="p-3 sm:p-4 border-b border-black/8 flex items-center justify-between">
         <div>
           <h3 id="waf-edit-title" class="text-sm font-bold text-[#1d1d1f]">Edit WAF Rule</h3>
           <p id="waf-edit-subtitle" class="text-[11px] font-mono text-[#86868b]"></p>
         </div>
         <button id="waf-edit-close-btn" type="button" class="w-7 h-7 rounded-lg text-sm font-bold text-[#86868b] hover:bg-black/5 cursor-pointer">×</button>
       </div>
-      <div class="p-4 space-y-3 text-xs">
+      <div class="p-3 sm:p-4 space-y-3 text-xs overflow-y-auto max-h-[calc(90dvh-116px)]">
         <input id="waf-edit-id" type="hidden" />
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
           <label class="block space-y-1 sm:col-span-2">

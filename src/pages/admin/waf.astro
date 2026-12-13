@@ -142,7 +142,7 @@ const initialPayload = JSON.stringify({
   pendingOrdersCount={pendingOrdersCount}
   fullscreenWorkbench={true}
 >
-  <div id="waf-workbench-root" class="flex-1 flex flex-col min-h-0 min-w-0 h-full overflow-hidden space-y-3">
+  <div id="waf-workbench-root" class="flex-1 flex flex-col min-h-0 min-w-0 h-full overflow-hidden space-y-2 sm:space-y-3">
     <AdminPageToolbar
       title="Edge WAF Shield"
       subtitle="Transparent defense conditions, fine-grained rule thresholds, IP ACLs, auto-ban strike engine & live telemetry"
@@ -150,14 +150,14 @@ const initialPayload = JSON.stringify({
       badgeColor={activeModes.length > 0 ? 'emerald' : 'amber'}
       iconKey="waf"
     >
-      <div slot="actions" class="flex items-center gap-2">
+      <div slot="actions" class="flex items-center gap-1.5 sm:gap-2">
         <button
           id="waf-refresh-btn"
           type="button"
           class="adm-btn-secondary"
           title="Refresh telemetry"
         >
-          ↻ Refresh
+          ↻<span class="hidden sm:inline ml-1">Refresh</span>
         </button>
         {canManage && (
           <button
@@ -166,7 +166,8 @@ const initialPayload = JSON.stringify({
             class="adm-btn-secondary"
             title="Restore recommended WAF sub-rules and thresholds"
           >
-            Reset Defaults
+            <span class="hidden sm:inline">Reset Defaults</span>
+            <span class="sm:hidden">Reset</span>
           </button>
         )}
         {canManage && (
@@ -176,23 +177,24 @@ const initialPayload = JSON.stringify({
             class="adm-btn"
             title="Save WAF Rules (⌘S)"
           >
-            <span>Save Rules</span>
+            <span class="hidden sm:inline">Save Rules</span>
+            <span class="sm:hidden">Save</span>
             <kbd class="hidden sm:inline-block px-1 py-0.5 text-[9px] font-mono bg-white/15 rounded">⌘S</kbd>
           </button>
         )}
       </div>
     </AdminPageToolbar>
 
-    <div class="flex-1 min-h-0 overflow-y-auto space-y-4 pr-0.5 text-xs">
+    <div data-admin-table-scroll="true" class="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 sm:space-y-4 pr-0.5 text-xs">
       <!-- 1. Top KPI Summary Bar -->
-      <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-        <div class="adm-card p-3.5 flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">Active Protection Modes</span>
+      <section class="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-3">
+        <div class="adm-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-1 sm:gap-2">
+          <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#86868b] truncate">Active Modes</span>
             <span
               id="kpi-modes-badge"
               class:list={[
-                'adm-badge',
+                'adm-badge shrink-0',
                 activeModes.length > 0 ? 'adm-badge-ok' : 'adm-badge-warn',
               ]}
             >
@@ -200,64 +202,65 @@ const initialPayload = JSON.stringify({
             </span>
           </div>
           <div class="flex items-baseline gap-1.5">
-            <span id="kpi-modes-count" class="text-xl font-bold text-[#1d1d1f] tabular-nums">{activeModes.length} / 3</span>
-            <span class="text-[11px] text-[#86868b]">Modes Active</span>
+            <span id="kpi-modes-count" class="text-base sm:text-xl font-bold text-[#1d1d1f] tabular-nums">{activeModes.length} / 3</span>
+            <span class="text-[10px] sm:text-[11px] text-[#86868b]">Modes</span>
           </div>
         </div>
 
-        <div class="adm-card p-3.5 flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">24h Blocked Attacks</span>
-            <span class="adm-badge adm-badge-err">EDGE_WAF</span>
+        <div class="adm-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-1 sm:gap-2">
+          <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#86868b] truncate">24h Blocked</span>
+            <span class="hidden sm:inline-flex adm-badge adm-badge-err">EDGE_WAF</span>
           </div>
           <div>
             <div class="flex items-baseline gap-1.5">
-              <span id="kpi-24h-blocked" class="text-xl font-bold text-[#1d1d1f] tabular-nums">{blocked24hCount}</span>
-              <span class="text-[11px] text-[#86868b]">Intercepted Hits</span>
+              <span id="kpi-24h-blocked" class="text-base sm:text-xl font-bold text-[#1d1d1f] tabular-nums">{blocked24hCount}</span>
+              <span class="text-[10px] sm:text-[11px] text-[#86868b]">Hits</span>
             </div>
-            <div id="kpi-24h-events" class="text-[10px] text-[#86868b] mt-0.5">
+            <div id="kpi-24h-events" class="hidden sm:block text-[10px] text-[#86868b] mt-0.5">
               across {blocked24hEvents} {blocked24hEvents === 1 ? 'attack event' : 'attack events'} in 24h
             </div>
           </div>
         </div>
 
-        <div class="adm-card p-3.5 flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">Custom Blacklisted IPs</span>
-            <span class="adm-badge adm-badge-neutral">ACL</span>
+        <div class="adm-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-1 sm:gap-2">
+          <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#86868b] truncate">Blacklisted IPs</span>
+            <span class="hidden sm:inline-flex adm-badge adm-badge-neutral">ACL</span>
           </div>
-          <div class="flex items-baseline justify-between gap-2">
+          <div class="flex items-baseline justify-between gap-1.5 flex-wrap">
             <div>
-              <span id="kpi-blocked-ips" class="text-xl font-bold text-[#1d1d1f] tabular-nums">{blockedCount}</span>
-              <span class="text-[11px] text-[#86868b] ml-1">Blocked</span>
+              <span id="kpi-blocked-ips" class="text-base sm:text-xl font-bold text-[#1d1d1f] tabular-nums">{blockedCount}</span>
+              <span class="text-[10px] sm:text-[11px] text-[#86868b] ml-1">Blocked</span>
             </div>
-            <span id="kpi-allow-ips" class="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2 py-0.5 rounded-full">
-              +{allowCount} Whitelisted
+            <span id="kpi-allow-ips" class="text-[10px] sm:text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-1.5 sm:px-2 py-0.5 rounded-full">
+              +{allowCount} Allow
             </span>
           </div>
         </div>
 
-        <div class="adm-card p-3.5 flex flex-col justify-between gap-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] font-semibold uppercase tracking-wider text-[#86868b]">Auto-Ban Strike Engine</span>
-            <span id="kpi-autoban-policy" class="adm-badge adm-badge-warn">
+        <div class="adm-card p-2.5 sm:p-3.5 flex flex-col justify-between gap-1 sm:gap-2">
+          <div class="flex items-center justify-between gap-1.5 sm:gap-2">
+            <span class="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-[#86868b] truncate">Auto-Ban</span>
+            <span id="kpi-autoban-policy" class="adm-badge adm-badge-warn shrink-0">
               {ruleConfig.malicious.enableAutoBan
-                ? `${ruleConfig.malicious.strikeLimit} Strikes · ${ruleConfig.malicious.banDurationMinutes}m`
-                : 'Auto-Ban Off'}
+                ? `${ruleConfig.malicious.strikeLimit}× · ${ruleConfig.malicious.banDurationMinutes}m`
+                : 'Off'}
             </span>
           </div>
-          <div class="flex items-center justify-between gap-2">
-            <div class="text-[11px] text-[#1d1d1f]">
-              <strong id="kpi-active-bans" class="text-lg font-bold tabular-nums">{strikeStats.activeBans}</strong>
-              <span class="text-[#86868b] ml-1">banned · <span id="kpi-tracked-ips">{strikeStats.trackedIps}</span> tracked</span>
+          <div class="flex items-center justify-between gap-1.5">
+            <div class="text-[10px] sm:text-[11px] text-[#1d1d1f] truncate">
+              <strong id="kpi-active-bans" class="text-base sm:text-lg font-bold tabular-nums">{strikeStats.activeBans}</strong>
+              <span class="text-[#86868b] ml-1">ban · <span id="kpi-tracked-ips">{strikeStats.trackedIps}</span></span>
             </div>
             {canManage && (
               <button
                 id="waf-clear-strikes-btn"
                 type="button"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#f5f5f7] hover:bg-black/10 text-[#1d1d1f] border border-black/10 transition-colors cursor-pointer shrink-0"
+                class="px-2 sm:px-2.5 py-1 rounded-lg text-[10px] sm:text-[11px] font-semibold bg-[#f5f5f7] hover:bg-black/10 text-[#1d1d1f] border border-black/10 transition-colors cursor-pointer shrink-0"
               >
-                Clear Auto-Ban Strikes
+                <span class="hidden sm:inline">Clear Auto-Ban Strikes</span>
+                <span class="sm:hidden">Clear</span>
               </button>
             )}
           </div>
@@ -295,11 +298,11 @@ const initialPayload = JSON.stringify({
       </section>
 
       <!-- 2. Three Protection Mode Cards (Condition Transparency + Fine-Grained Config) -->
-      <section class="adm-card p-4 space-y-3">
+      <section class="adm-card p-2.5 sm:p-4 space-y-2 sm:space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 class="text-xs sm:text-sm font-bold text-[#1d1d1f]">EdgeWafService Protection Modes & Fine-Grained Rules</h2>
-            <p class="text-[11px] text-[#86868b]">
+            <p class="hidden sm:block text-[11px] text-[#86868b]">
               Inspect exact matching patterns, toggle sub-conditions independently, or tune thresholds in <code class="font-mono text-[10px] bg-[#f5f5f7] px-1 py-0.5 rounded">waf_rule_config</code>.
             </p>
           </div>
@@ -308,25 +311,25 @@ const initialPayload = JSON.stringify({
           )}
         </div>
 
-        <div class="grid grid-cols-1 xl:grid-cols-3 gap-3.5">
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-2 sm:gap-3.5">
           {WAF_MODE_CARDS.map((card) => {
             const isEnabled = activeModes.includes(card.mode);
             return (
               <div
                 data-waf-card={card.mode}
                 class:list={[
-                  'waf-mode-card rounded-2xl border p-4 flex flex-col justify-between gap-3 transition-all',
+                  'waf-mode-card rounded-xl sm:rounded-2xl border p-2.5 sm:p-4 flex flex-col justify-between gap-2 sm:gap-3 transition-all',
                   isEnabled ? 'bg-white border-black/20 shadow-xs ring-1 ring-black/5' : 'bg-[#fafafc] border-black/8',
                 ]}
               >
                 <!-- Layer 1: Mode Header & Master Switch -->
-                <div class="space-y-2">
+                <div class="space-y-1.5 sm:space-y-2">
                   <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="text-base shrink-0">{card.icon}</span>
+                    <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                      <span class="text-sm sm:text-base shrink-0">{card.icon}</span>
                       <span class="font-bold text-xs text-[#1d1d1f] truncate">{card.title}</span>
                     </div>
-                    <label class:list={['flex items-center gap-2 shrink-0', canManage ? 'cursor-pointer' : 'cursor-default']}>
+                    <label class:list={['flex items-center gap-1.5 sm:gap-2 shrink-0', canManage ? 'cursor-pointer' : 'cursor-default']}>
                       <span
                         data-mode-badge={card.mode}
                         class:list={[
@@ -348,116 +351,131 @@ const initialPayload = JSON.stringify({
                       />
                     </label>
                   </div>
-                  <p class="text-[11px] text-[#52525b] leading-relaxed">{card.desc}</p>
+                  <p class="hidden sm:block text-[11px] text-[#52525b] leading-relaxed">{card.desc}</p>
                   <div>
                     <span
                       data-rate-retry-pill={card.mode === 'strict_rate_limiting' ? 'true' : undefined}
-                      class:list={['inline-block px-2 py-0.5 rounded-md border font-mono text-[10px] leading-snug', card.tagClass]}
+                      class:list={['inline-block px-2 py-0.5 rounded-md border font-mono text-[9px] sm:text-[10px] leading-snug', card.tagClass]}
                     >
                       {card.responseCode}
                     </span>
                   </div>
                 </div>
 
-                <!-- Layer 2: Fine-Grained Parameters -->
-                <div class="pt-3 border-t border-black/5 space-y-2.5">
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">
-                    Fine-Grained Parameters
-                  </div>
-
-                  {card.mode === 'block_malicious_ips' && (
-                    <div class="space-y-2.5">
-                      <div class="grid grid-cols-2 gap-2">
-                        <label class="block space-y-1">
-                          <span class="text-[10px] font-semibold text-[#52525b]">Strike Threshold (1–50)</span>
-                          <input
-                            id="waf-mal-strike-limit"
-                            type="number"
-                            min="1"
-                            max="50"
-                            value={ruleConfig.malicious.strikeLimit}
-                            disabled={!canManage}
-                            class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                          />
-                        </label>
-                        <label class="block space-y-1">
-                          <span class="text-[10px] font-semibold text-[#52525b]">Auto-Ban Duration (min)</span>
-                          <input
-                            id="waf-mal-ban-minutes"
-                            type="number"
-                            min="1"
-                            max="1440"
-                            value={ruleConfig.malicious.banDurationMinutes}
-                            disabled={!canManage}
-                            class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                          />
-                        </label>
-                      </div>
-                      <p class="text-[10px] text-[#86868b] leading-relaxed">
-                        Custom path patterns, regexes &amp; strike weights are managed incrementally in <span class="font-semibold text-[#52525b]">WAF Dynamic Rules</span> below.
-                      </p>
+                <!-- Layer 2: Fine-Grained Parameters (Collapsible on mobile) -->
+                {card.mode === 'bot_challenge' ? (
+                  <div class="hidden sm:block pt-3 border-t border-black/5 space-y-2.5">
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-[#86868b]">
+                      Fine-Grained Parameters
                     </div>
-                  )}
-
-                  {card.mode === 'strict_rate_limiting' && (
-                    <div class="grid grid-cols-2 gap-2">
-                      <label class="block space-y-1">
-                        <span class="text-[10px] font-semibold text-[#52525b]">Window Seconds (10–3600)</span>
-                        <input
-                          id="waf-rl-window"
-                          type="number"
-                          min="10"
-                          max="3600"
-                          value={ruleConfig.rateLimit.windowSeconds}
-                          disabled={!canManage}
-                          class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                        />
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-[10px] font-semibold text-[#52525b]">Public Write Limit (1–500)</span>
-                        <input
-                          id="waf-rl-pub-write"
-                          type="number"
-                          min="1"
-                          max="500"
-                          value={ruleConfig.rateLimit.publicWriteLimit}
-                          disabled={!canManage}
-                          class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                        />
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-[10px] font-semibold text-[#52525b]">Standard API Limit (1–1000)</span>
-                        <input
-                          id="waf-rl-api"
-                          type="number"
-                          min="1"
-                          max="1000"
-                          value={ruleConfig.rateLimit.apiLimit}
-                          disabled={!canManage}
-                          class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                        />
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-[10px] font-semibold text-[#52525b]">SSR Page Limit (1–5000)</span>
-                        <input
-                          id="waf-rl-page"
-                          type="number"
-                          min="1"
-                          max="5000"
-                          value={ruleConfig.rateLimit.pageLimit}
-                          disabled={!canManage}
-                          class="adm-input waf-param-input font-mono text-[11px] py-1.5"
-                        />
-                      </label>
-                    </div>
-                  )}
-
-                  {card.mode === 'bot_challenge' && (
                     <p class="text-[11px] text-[#86868b] leading-relaxed">
                       Granular Bot UA keywords, regex matchers &amp; strike weights are managed in the <span class="font-semibold text-[#52525b]">WAF Dynamic Rules Engine</span> below.
                     </p>
-                  )}
-                </div>
+                  </div>
+                ) : (
+                  <div>
+                    <button
+                      type="button"
+                      data-waf-params-toggle={card.mode}
+                      class="sm:hidden w-full flex items-center justify-between pt-1.5 border-t border-black/5 text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] cursor-pointer"
+                    >
+                      <span>Fine-Grained Parameters</span>
+                      <span data-waf-params-chevron={card.mode} class="text-[10px]">▸</span>
+                    </button>
+                    <div data-waf-params-body={card.mode} class="hidden sm:block pt-2 sm:pt-3 sm:border-t sm:border-black/5 space-y-2.5">
+                      <div class="hidden sm:block text-[10px] font-bold uppercase tracking-wider text-[#86868b]">
+                        Fine-Grained Parameters
+                      </div>
+
+                      {card.mode === 'block_malicious_ips' && (
+                        <div class="space-y-2">
+                          <div class="grid grid-cols-2 gap-2">
+                            <label class="block space-y-1">
+                              <span class="text-[10px] font-semibold text-[#52525b]">Strike Threshold (1–50)</span>
+                              <input
+                                id="waf-mal-strike-limit"
+                                type="number"
+                                min="1"
+                                max="50"
+                                value={ruleConfig.malicious.strikeLimit}
+                                disabled={!canManage}
+                                class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                              />
+                            </label>
+                            <label class="block space-y-1">
+                              <span class="text-[10px] font-semibold text-[#52525b]">Auto-Ban Duration (min)</span>
+                              <input
+                                id="waf-mal-ban-minutes"
+                                type="number"
+                                min="1"
+                                max="1440"
+                                value={ruleConfig.malicious.banDurationMinutes}
+                                disabled={!canManage}
+                                class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                              />
+                            </label>
+                          </div>
+                          <p class="hidden sm:block text-[10px] text-[#86868b] leading-relaxed">
+                            Custom path patterns, regexes &amp; strike weights are managed incrementally in <span class="font-semibold text-[#52525b]">WAF Dynamic Rules</span> below.
+                          </p>
+                        </div>
+                      )}
+
+                      {card.mode === 'strict_rate_limiting' && (
+                        <div class="grid grid-cols-2 gap-2">
+                          <label class="block space-y-1">
+                            <span class="text-[10px] font-semibold text-[#52525b]">Window Seconds (10–3600)</span>
+                            <input
+                              id="waf-rl-window"
+                              type="number"
+                              min="10"
+                              max="3600"
+                              value={ruleConfig.rateLimit.windowSeconds}
+                              disabled={!canManage}
+                              class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                            />
+                          </label>
+                          <label class="block space-y-1">
+                            <span class="text-[10px] font-semibold text-[#52525b]">Public Write Limit (1–500)</span>
+                            <input
+                              id="waf-rl-pub-write"
+                              type="number"
+                              min="1"
+                              max="500"
+                              value={ruleConfig.rateLimit.publicWriteLimit}
+                              disabled={!canManage}
+                              class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                            />
+                          </label>
+                          <label class="block space-y-1">
+                            <span class="text-[10px] font-semibold text-[#52525b]">Standard API Limit (1–1000)</span>
+                            <input
+                              id="waf-rl-api"
+                              type="number"
+                              min="1"
+                              max="1000"
+                              value={ruleConfig.rateLimit.apiLimit}
+                              disabled={!canManage}
+                              class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                            />
+                          </label>
+                          <label class="block space-y-1">
+                            <span class="text-[10px] font-semibold text-[#52525b]">SSR Page Limit (1–5000)</span>
+                            <input
+                              id="waf-rl-page"
+                              type="number"
+                              min="1"
+                              max="5000"
+                              value={ruleConfig.rateLimit.pageLimit}
+                              disabled={!canManage}
+                              class="adm-input waf-param-input font-mono text-[11px] py-1.5"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -474,42 +492,42 @@ const initialPayload = JSON.stringify({
       />
 
       <!-- 3. IP Blacklist & Whitelist -->
-      <section class="grid grid-cols-1 lg:grid-cols-2 gap-3">
-        <div class="adm-card p-4 space-y-2">
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-2 sm:gap-3">
+        <div class="adm-card p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
           <div class="flex items-center justify-between gap-2">
             <label for="waf-blocked-ips" class="font-bold text-xs text-[#1d1d1f]">
               Blocked Malicious IPs / CIDR Prefixes
             </label>
             <span class="text-[10px] font-mono text-[#86868b]">waf_blocked_ips</span>
           </div>
-          <p class="text-[11px] text-[#86868b]">
+          <p class="hidden sm:block text-[11px] text-[#86868b]">
             Comma or newline separated. Supports exact IPs, wildcards (<code class="font-mono">185.220.101.*</code>), and IPv4 CIDR (<code class="font-mono">45.155.205.0/24</code>).
           </p>
           <textarea
             id="waf-blocked-ips"
-            rows="5"
+            rows="3"
             disabled={!canManage}
             placeholder="185.220.101.1&#10;45.155.205.*"
-            class="adm-input font-mono text-[11px] leading-relaxed resize-y"
+            class="adm-input font-mono text-[11px] leading-relaxed resize-y sm:min-h-[108px]"
           >{blockedIpsStr}</textarea>
         </div>
 
-        <div class="adm-card p-4 space-y-2">
+        <div class="adm-card p-2.5 sm:p-4 space-y-1.5 sm:space-y-2">
           <div class="flex items-center justify-between gap-2">
             <label for="waf-allow-ips" class="font-bold text-xs text-[#1d1d1f]">
               Trusted Whitelist IPs (Bypass All WAF Rules)
             </label>
             <span class="text-[10px] font-mono text-[#86868b]">waf_allow_ips</span>
           </div>
-          <p class="text-[11px] text-[#86868b]">
+          <p class="hidden sm:block text-[11px] text-[#86868b]">
             Highest priority allowlist. Office static IPs or load-test nodes listed here skip all WAF checks and rate limits.
           </p>
           <textarea
             id="waf-allow-ips"
-            rows="5"
+            rows="3"
             disabled={!canManage}
             placeholder="203.0.113.10&#10;198.51.100.*"
-            class="adm-input font-mono text-[11px] leading-relaxed resize-y"
+            class="adm-input font-mono text-[11px] leading-relaxed resize-y sm:min-h-[108px]"
           >{allowIpsStr}</textarea>
         </div>
       </section>
@@ -809,8 +827,8 @@ const initialPayload = JSON.stringify({
               ? `<code class="ml-0.5 font-mono text-[10px]">[${escapeHtml(c.headerName)}]</code>`
               : '';
             const opLabel = escapeHtml(String(c.op || 'contains').replace(/_/g, ' '));
-            const joinBadge = idx > 0 ? `<span class="text-[10px] font-bold text-[#86868b]">${escapeHtml(rule.match_mode || 'ALL')}</span>` : '';
-            return `<span class="inline-flex items-center gap-1">${joinBadge}<span class="font-medium text-[#52525b]">${escapeHtml(fieldLabel)}${headerChip}</span><span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1 py-0.5 rounded">${opLabel}</span><code class="font-mono text-[10px] text-[#1d1d1f] bg-white border border-black/10 px-1.5 py-0.5 rounded break-all">"${escapeHtml(c.value || '')}"</code></span>`;
+            const joinBadge = idx > 0 ? `<span class="text-[10px] font-bold text-[#86868b] shrink-0">${escapeHtml(rule.match_mode || 'ALL')}</span>` : '';
+            return `<span class="inline-flex items-center gap-1 min-w-0 max-w-full">${joinBadge}<span class="font-medium text-[#52525b] shrink-0">${escapeHtml(fieldLabel)}${headerChip}</span><span class="font-mono text-[10px] text-[#52525b] bg-black/5 px-1 py-0.5 rounded shrink-0">${opLabel}</span><code class="waf-rule-code font-mono text-[10px] text-[#1d1d1f] bg-white border border-black/10 px-1.5 py-0.5 rounded truncate sm:whitespace-normal sm:break-all">"${escapeHtml(c.value || '')}"</code></span>`;
           }).join('');
 
           const actionCls = rule.action === 'rate_limit_429' || rule.action === 'block_404'
@@ -830,35 +848,37 @@ const initialPayload = JSON.stringify({
                   ? 'Shadow Log'
                   : '403 Block';
           const strikeChip = Number(rule.strike_weight || 0) > 0
-            ? `<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/70 text-[10px] font-mono">+${Number(rule.strike_weight)} strike</span>`
+            ? `<span class="px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200/70 text-[10px] font-mono shrink-0">+${Number(rule.strike_weight)} strike</span>`
             : '';
           const ttlChip = rule.expires_at
-            ? `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200/70 text-[10px] font-mono" title="Expires UTC: ${escapeHtml(rule.expires_at)}">TTL</span>`
+            ? `<span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200/70 text-[10px] font-mono shrink-0" title="Expires UTC: ${escapeHtml(rule.expires_at)}">TTL</span>`
             : '';
           const editBtn = canManage
-            ? `<button type="button" data-edit-rule-id="${escapeHtml(rule.id)}" class="waf-rule-edit-btn px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer">Edit</button>`
+            ? `<button type="button" data-edit-rule-id="${escapeHtml(rule.id)}" class="waf-rule-edit-btn px-1.5 sm:px-2 py-0.5 rounded-lg text-[10px] font-semibold text-[#52525b] hover:text-[#1d1d1f] hover:bg-black/5 cursor-pointer">Edit</button>`
             : '';
           const deleteBtn = canManage
-            ? `<button type="button" data-rule-id="${escapeHtml(rule.id)}" aria-label="Delete rule" title="Delete rule from DB" class="waf-custom-rule-delete w-6 h-6 rounded-lg text-xs font-bold text-[#86868b] hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer flex items-center justify-center">×</button>`
+            ? `<button type="button" data-rule-id="${escapeHtml(rule.id)}" aria-label="Delete rule" title="Delete rule from DB" class="waf-custom-rule-delete w-5 h-5 sm:w-6 sm:h-6 rounded-lg text-xs font-bold text-[#86868b] hover:text-rose-700 hover:bg-rose-50 transition-colors cursor-pointer flex items-center justify-center">×</button>`
             : '';
           const isEnabled = rule.is_enabled !== 0;
 
           return `
-            <div data-custom-rule-id="${escapeHtml(rule.id)}" data-rule-scope="custom" class="waf-unified-rule-row rounded-xl border border-black/8 bg-[#fafafc] px-3 py-2 flex flex-wrap items-center justify-between gap-2 transition-opacity ${isEnabled ? '' : 'opacity-55'}">
-              <div class="flex items-center gap-2.5 min-w-0 flex-1">
+            <div data-custom-rule-id="${escapeHtml(rule.id)}" data-rule-scope="custom" class="waf-unified-rule-row rounded-xl border border-black/8 bg-[#fafafc] px-2.5 py-1.5 sm:px-3 sm:py-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 transition-opacity ${isEnabled ? '' : 'opacity-55'}">
+              <div class="order-1 flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 sm:flex-none">
                 <input id="waf-cr-${escapeHtml(rule.id)}" type="checkbox" autocomplete="off" data-rule-id="${escapeHtml(rule.id)}" ${isEnabled ? 'checked' : ''} ${canManage ? '' : 'disabled'} aria-label="Toggle custom rule ${escapeHtml(rule.name || rule.id)}" class="waf-custom-rule-toggle w-3.5 h-3.5 accent-[#1d1d1f] rounded cursor-pointer shrink-0" />
                 <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold bg-sky-50 text-sky-700 border-sky-200/80 shrink-0">P${Number(rule.priority ?? 50)}</span>
-                <div class="flex flex-wrap items-center gap-1.5 text-[11px] min-w-0">
-                  <span class="font-semibold text-[#1d1d1f]">${escapeHtml(rule.name || rule.id)}</span>
+                <span class="font-semibold text-[11px] text-[#1d1d1f] truncate">${escapeHtml(rule.name || rule.id)}</span>
+              </div>
+              <div class="order-2 sm:order-3 flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <span class="adm-badge ${actionCls}">${actionText}</span>
+                ${editBtn}
+                ${deleteBtn}
+              </div>
+              <div data-waf-rule-expr="true" class="order-3 sm:order-2 w-full sm:w-auto sm:flex-1 min-w-0 pl-5 sm:pl-0 flex items-center gap-1 text-[10px] sm:text-[11px] cursor-pointer sm:cursor-default">
+                <div class="waf-rule-code-wrap flex items-center gap-1 min-w-0 truncate sm:flex-wrap sm:whitespace-normal">
                   ${condChips}
                   ${strikeChip}
                   ${ttlChip}
                 </div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="adm-badge ${actionCls}">${actionText}</span>
-                ${editBtn}
-                ${deleteBtn}
               </div>
             </div>
           `;
@@ -1096,6 +1116,53 @@ const initialPayload = JSON.stringify({
         if (!btn) return;
         activeRuleFilter = btn.dataset.ruleFilter || 'all';
         renderCustomRules();
+      }, { signal });
+
+      // Mobile Collapsible Panels (Protection Mode Params + Dynamic Rule Builder) & Tap-to-Expand Truncated Rule Expr
+      root.addEventListener('click', (e) => {
+        const targetEl = e.target as HTMLElement | null;
+        if (!targetEl) return;
+
+        const paramBtn = targetEl.closest?.('[data-waf-params-toggle]') as HTMLButtonElement | null;
+        if (paramBtn) {
+          const mode = paramBtn.dataset.wafParamsToggle || '';
+          const body = root.querySelector<HTMLElement>(`[data-waf-params-body="${mode}"]`);
+          const chevron = paramBtn.querySelector<HTMLElement>(`[data-waf-params-chevron="${mode}"]`);
+          if (body) {
+            const isNowHidden = body.classList.toggle('hidden');
+            if (chevron) chevron.textContent = isNowHidden ? '▸' : '▾';
+          }
+          return;
+        }
+
+        const builderToggleBtn = targetEl.closest?.('#waf-builder-mobile-toggle') as HTMLButtonElement | null;
+        if (builderToggleBtn) {
+          const builderBody = document.getElementById('waf-builder-mobile-body');
+          const builderChevron = document.getElementById('waf-builder-mobile-chevron');
+          if (builderBody) {
+            const isNowHidden = builderBody.classList.toggle('hidden');
+            if (builderChevron) builderChevron.textContent = isNowHidden ? '▸' : '▾';
+          }
+          return;
+        }
+
+        if (window.innerWidth < 640 && !targetEl.closest?.('button, input, select, textarea, a, label')) {
+          const exprRow = targetEl.closest?.('[data-waf-rule-expr="true"]') as HTMLElement | null;
+          if (exprRow) {
+            const expanded = exprRow.classList.toggle('waf-rule-expanded');
+            const wrap = exprRow.querySelector<HTMLElement>('.waf-rule-code-wrap');
+            if (wrap) {
+              wrap.classList.toggle('truncate', !expanded);
+              wrap.classList.toggle('flex-wrap', expanded);
+              wrap.classList.toggle('whitespace-normal', expanded);
+            }
+            exprRow.querySelectorAll<HTMLElement>('.waf-rule-code').forEach((codeEl) => {
+              codeEl.classList.toggle('truncate', !expanded);
+              codeEl.classList.toggle('whitespace-normal', expanded);
+              codeEl.classList.toggle('break-all', expanded);
+            });
+          }
+        }
       }, { signal });
 
       // Custom Logical Condition Builder Events
